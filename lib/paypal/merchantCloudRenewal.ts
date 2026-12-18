@@ -41,3 +41,14 @@ export async function authorizeMerchantRenewal(token: string, storeId: string) {
   }
   return { userId: [...owners][0], store: row };
 }
+
+export async function checkMerchantRenewalReadiness() {
+  const cloud = createClient(required("APP_CLOUD_SUPABASE_URL"), required("APP_CLOUD_SUPABASE_SECRET_KEY"), {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const [store, orders] = await Promise.all([
+    cloud.from("stores").select("store_id").limit(0),
+    createAdminClient().from("web_stripe_orders").select("id").limit(0),
+  ]);
+  return !store.error && !orders.error;
+}

@@ -1,4 +1,4 @@
-import { authorizeMerchantRenewal } from "@/lib/paypal/merchantCloudRenewal";
+import { authorizeMerchantRenewal, checkMerchantRenewalReadiness } from "@/lib/paypal/merchantCloudRenewal";
 import { createCloudRenewalCheckout, isCloudRenewId, RenewalRequestError } from "@/lib/paypal/cloudRenewalCheckout";
 import { getPayPalCurrency, getPayPalRenewAmountCents } from "@/lib/paypal/pricing";
 import { getPayPalOrder } from "@/lib/paypal/client";
@@ -14,6 +14,15 @@ const headers = {
 };
 function json(body: unknown, status = 200) { return Response.json(body, { status, headers }); }
 export function OPTIONS() { return new Response(null, { status: 204, headers }); }
+
+export async function GET() {
+  try {
+    const ready = await checkMerchantRenewalReadiness();
+    return json({ ok: ready }, ready ? 200 : 503);
+  } catch {
+    return json({ ok: false }, 503);
+  }
+}
 
 export async function POST(request: Request) {
   try {
