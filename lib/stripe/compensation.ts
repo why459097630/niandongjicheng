@@ -75,12 +75,6 @@ function getSafeErrorMessage(error: unknown): string {
   return "Unknown payment execution error.";
 }
 
-function addDaysFromBase(base: Date, days: number) {
-  const next = new Date(base);
-  next.setDate(next.getDate() + days);
-  return next;
-}
-
 function getRenewDays(renewId: string): number {
   const map: Record<string, number> = {
     "30d": 30,
@@ -386,54 +380,14 @@ async function scheduleRetryOrManualReview(
 }
 
 async function applyRenewalToStore(order: StripeOrderRecord) {
-  const renewPayload = readRenewOrderPayload(order);
-  const renewDays = getRenewDays(renewPayload.renewId);
-  const appCloudSupabase = getAppCloudSupabase();
-
-  const storeIdForTest = String(renewPayload.storeId || "").trim();
-
-  if (storeIdForTest === "store_showcase_paid_000007") {
-    throw new Error("NDJC_TEST_FORCE_RENEW_FAIL");
-  }
-
-  const { data: store, error: storeError } = await appCloudSupabase
-    .from("stores")
-    .select("store_id, service_end_at")
-    .eq("store_id", renewPayload.storeId)
-    .maybeSingle();
-
-  if (storeError) {
-    throw new Error(storeError.message);
-  }
-
-  if (!store) {
-    throw new Error("Store not found in app cloud.");
-  }
-
-  const now = new Date();
-  const currentEnd = store.service_end_at ? new Date(store.service_end_at) : null;
-
-  const baseDate =
-    currentEnd && !Number.isNaN(currentEnd.getTime()) && currentEnd.getTime() > now.getTime()
-      ? currentEnd
-      : now;
-
-  const newServiceEndAt = addDaysFromBase(baseDate, renewDays);
-  const newDeleteAt = addDaysFromBase(newServiceEndAt, 60);
-
-  const { error: updateError } = await appCloudSupabase
-    .from("stores")
-    .update({
-      service_status: "active",
-      is_write_allowed: true,
-      service_end_at: newServiceEndAt.toISOString(),
-      delete_at: newDeleteAt.toISOString(),
-    })
-    .eq("store_id", renewPayload.storeId);
-
-  if (updateError) {
-    throw new Error(updateError.message);
-  }
+  const payload = readRenewOrderPayload(order);
+  getRenewDays(payload.renewId);
+  const { error } = await getAppCloudSupabase().rpc("apply_cloud_renewal", {
+    p_order_id: order.id,
+    p_store_id: payload.storeId,
+    p_renew_id: payload.renewId,
+  });
+  if (error) throw new Error(error.message);
 }
 
 async function executeGenerateOrder(order: StripeOrderRecord): Promise<void> {

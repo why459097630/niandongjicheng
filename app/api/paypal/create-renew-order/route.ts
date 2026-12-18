@@ -2,20 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { insertOperationLog } from "@/lib/build/storage";
-import {
-  attachStripeSessionToOrder,
-  createRenewOrder,
-  getRecentActiveRenewOrder,
-} from "@/lib/stripe/orders";
-import {
-  createPayPalOrder,
-  getPayPalApprovalUrl,
-} from "@/lib/paypal/client";
-import {
-  getPayPalCurrency,
-  getPayPalRenewAmountCents,
-} from "@/lib/paypal/pricing";
-
+import { createCloudRenewalCheckout, RenewalRequestError } from "@/lib/paypal/cloudRenewalCheckout";
 export const runtime = "nodejs";
 
 function getRequiredEnv(name: string): string {
@@ -67,7 +54,6 @@ async function assertStoreCanBeRenewed(storeId: string) {
 export async function POST(request: NextRequest) {
   try {
     const siteUrl = getRequiredEnv("SITE_URL");
-    const currency = getPayPalCurrency();
 
     const supabase = await createClient();
     const {
@@ -150,67 +136,29 @@ export async function POST(request: NextRequest) {
 
     await assertStoreCanBeRenewed(storeId);
 
-    const recentActiveRenewOrder = await getRecentActiveRenewOrder({
-      userId: user.id,
-      storeId,
-      windowSeconds: 60,
-    });
-
-    if (recentActiveRenewOrder) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error:
-            "A cloud renewal payment is already in progress. Please finish the current payment or wait one minute before trying again.",
-          status: recentActiveRenewOrder.status,
-        },
-        { status: 409 },
-      );
-    }
-
-    const amountCents = getPayPalRenewAmountCents(renewId);
-
-    const order = await createRenewOrder({
-      userId: user.id,
-      storeId,
-      renewId,
-      payload: {
-        storeId,
-        renewId,
-      },
-    });
-
-    const paypalOrder = await createPayPalOrder({
-      orderId: order.id,
-      amountCents,
-      currency,
-      description: `Think It Done cloud renewal ${renewId}.`,
-      customId: order.id,
+    const checkout = await createCloudRenewalCheckout({
+      userId: user.id, storeId, renewId,
       returnUrl: `${siteUrl}/renew-cloud?paypalSuccess=1&renewId=${encodeURIComponent(renewId)}`,
       cancelUrl: `${siteUrl}/renew-cloud?canceled=1`,
     });
 
-    await attachStripeSessionToOrder(order.id, paypalOrder.id);
-
-await insertOperationLog(supabase, {
+    await insertOperationLog(supabase, {
   userId: user.id,
   runId: null,
   eventName: "stripe_session_created",
   pagePath: "/api/paypal/create-renew-order",
   metadata: {
     kind: "paypal_renew_order_created",
-    orderId: order.id,
-    paypalOrderId: paypalOrder.id,
-    amountCents,
-    currency,
+    orderId: checkout.orderId,
+    paypalOrderId: checkout.paypalOrderId,
     storeId,
     renewId,
   },
 });
     return NextResponse.json({
       ok: true,
-      url: getPayPalApprovalUrl(paypalOrder),
-      paypalOrderId: paypalOrder.id,
+      url: checkout.url,
+      paypalOrderId: checkout.paypalOrderId,
     });
   } catch (error) {
     console.error("NDJC create PayPal renew order error", error);
@@ -220,7 +168,7 @@ await insertOperationLog(supabase, {
         ok: false,
         error: error instanceof Error ? error.message.slice(0, 1000) : "Failed to create PayPal renewal order.",
       },
-      { status: 500 },
+      { status: error instanceof RenewalRequestError ? error.status : 500 },
     );
   }
 }

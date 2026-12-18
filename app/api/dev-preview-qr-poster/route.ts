@@ -26,7 +26,7 @@ export async function GET() {
     qrCodeBuffer,
   });
 
-  return new NextResponse(posterBuffer, {
+  return new NextResponse(new Uint8Array(posterBuffer), {
     status: 200,
     headers: {
       "Content-Type": "image/png",

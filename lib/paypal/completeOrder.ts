@@ -1,0 +1,48 @@
+import {
+  getOrderBySessionId, markOrderPaidBySession, syncOrderCheckoutSnapshot,
+} from "@/lib/stripe/orders";
+import { processStripeOrderById } from "@/lib/stripe/compensation";
+import { capturePayPalOrder, readPayPalCaptureSnapshot } from "@/lib/paypal/client";
+import {
+  getPayPalCurrency, getPayPalGenerateAmountCents, getPayPalPriceMarker, getPayPalRenewAmountCents,
+} from "@/lib/paypal/pricing";
+import { RenewalRequestError } from "@/lib/paypal/cloudRenewalCheckout";
+
+export async function completePayPalOrder(paypalOrderId: string, expectedKind?: string) {
+  if (!paypalOrderId) throw new RenewalRequestError(400, "PayPal order ID is required.");
+  const order = await getOrderBySessionId(paypalOrderId);
+  if (!order) throw new RenewalRequestError(404, "PayPal order was not found.");
+  if (expectedKind && expectedKind !== order.order_kind) {
+    throw new RenewalRequestError(400, "PayPal order kind mismatch.");
+  }
+  const result = (status: string, processed: boolean) => ({
+    ok: true, processed, orderId: order.id, orderStatus: status, runId: order.run_id,
+    storeId: order.store_id, renewId: order.renew_id,
+  });
+  if (order.status === "processed") return result(order.status, true);
+  if (order.status === "processing" || order.status === "paid") {
+    const processed = await processStripeOrderById(order.id, "initial");
+    return result(processed.status, processed.status === "processed");
+  }
+  if (order.status !== "checkout_created") {
+    throw new RenewalRequestError(409, "This order cannot be captured.");
+  }
+  const expectedAmountCents = order.order_kind === "generate_app"
+    ? getPayPalGenerateAmountCents() : getPayPalRenewAmountCents(order.renew_id || "");
+  const captured = await capturePayPalOrder(paypalOrderId);
+  const snapshot = readPayPalCaptureSnapshot({
+    capturedOrder: captured, expectedCurrency: getPayPalCurrency(), expectedAmountCents,
+  });
+  await syncOrderCheckoutSnapshot({
+    orderId: order.id, stripeSessionId: paypalOrderId,
+    stripePaymentIntentId: snapshot.paypalCaptureId, amountSubtotal: snapshot.amountSubtotal,
+    amountTotal: snapshot.amountTotal, currency: snapshot.currency,
+    priceId: getPayPalPriceMarker({ kind: order.order_kind, renewId: order.renew_id }),
+    checkoutCompletedAt: snapshot.checkoutCompletedAt, paidAt: snapshot.paidAt,
+  });
+  const paid = await markOrderPaidBySession({
+    stripeSessionId: paypalOrderId, stripePaymentIntentId: snapshot.paypalCaptureId, paidAt: snapshot.paidAt,
+  });
+  const processed = await processStripeOrderById(paid.id, "initial");
+  return result(processed.status, processed.status === "processed");
+}
