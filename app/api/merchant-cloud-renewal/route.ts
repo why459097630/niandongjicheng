@@ -47,7 +47,7 @@ export async function POST(request: Request) {
     if (body.action !== "checkout" || !isCloudRenewId(body.renewId)) {
       throw new RenewalRequestError(400, "Invalid renewal request.");
     }
-    const siteUrl = (process.env.SITE_URL || "").trim().replace(/\/+$/, "");
+    const siteUrl = (process.env.CLOUD_RENEWAL_PUBLIC_WEB_URL || "https://niandongjicheng.vercel.app").trim().replace(/\/+$/, "");
     if (!siteUrl) throw new Error("SITE_URL is required.");
     const base = new URL(siteUrl);
     if (base.protocol !== "https:" && base.hostname !== "localhost") throw new Error("Invalid SITE_URL.");
