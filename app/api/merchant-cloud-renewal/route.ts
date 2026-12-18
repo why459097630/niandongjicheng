@@ -1,6 +1,8 @@
 import { authorizeMerchantRenewal } from "@/lib/paypal/merchantCloudRenewal";
 import { createCloudRenewalCheckout, isCloudRenewId, RenewalRequestError } from "@/lib/paypal/cloudRenewalCheckout";
 import { getPayPalCurrency, getPayPalRenewAmountCents } from "@/lib/paypal/pricing";
+import { getPayPalOrder } from "@/lib/paypal/client";
+import { completePayPalOrder } from "@/lib/paypal/completeOrder";
 import { getOrderById } from "@/lib/stripe/orders";
 
 export const runtime = "nodejs";
@@ -31,6 +33,14 @@ export async function POST(request: Request) {
       const order = await getOrderById(body.orderId);
       if (!order || order.order_kind !== "renew_cloud" || order.store_id !== storeId || order.user_id !== userId) {
         throw new RenewalRequestError(404, "Renewal order not found.");
+      }
+      if (order.status === "checkout_created" && order.stripe_session_id) {
+        const paypal = await getPayPalOrder(order.stripe_session_id);
+        if (paypal.status === "APPROVED" || paypal.status === "COMPLETED") {
+          const result = await completePayPalOrder(order.stripe_session_id, "renew_cloud",
+            paypal.status === "COMPLETED" ? paypal : undefined);
+          return json({ ok: true, status: result.processed ? "processed" : "processing" });
+        }
       }
       return json({ ok: true, status: order.status });
     }

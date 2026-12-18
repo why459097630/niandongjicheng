@@ -2,13 +2,13 @@ import {
   getOrderBySessionId, markOrderPaidBySession, syncOrderCheckoutSnapshot,
 } from "@/lib/stripe/orders";
 import { processStripeOrderById } from "@/lib/stripe/compensation";
-import { capturePayPalOrder, readPayPalCaptureSnapshot } from "@/lib/paypal/client";
+import { capturePayPalOrder, readPayPalCaptureSnapshot, type PayPalCaptureResponse } from "@/lib/paypal/client";
 import {
   getPayPalCurrency, getPayPalGenerateAmountCents, getPayPalPriceMarker, getPayPalRenewAmountCents,
 } from "@/lib/paypal/pricing";
 import { RenewalRequestError } from "@/lib/paypal/cloudRenewalCheckout";
 
-export async function completePayPalOrder(paypalOrderId: string, expectedKind?: string) {
+export async function completePayPalOrder(paypalOrderId: string, expectedKind?: string, completedCapture?: PayPalCaptureResponse) {
   if (!paypalOrderId) throw new RenewalRequestError(400, "PayPal order ID is required.");
   const order = await getOrderBySessionId(paypalOrderId);
   if (!order) throw new RenewalRequestError(404, "PayPal order was not found.");
@@ -29,7 +29,7 @@ export async function completePayPalOrder(paypalOrderId: string, expectedKind?: 
   }
   const expectedAmountCents = order.order_kind === "generate_app"
     ? getPayPalGenerateAmountCents() : getPayPalRenewAmountCents(order.renew_id || "");
-  const captured = await capturePayPalOrder(paypalOrderId);
+  const captured = completedCapture || await capturePayPalOrder(paypalOrderId);
   const snapshot = readPayPalCaptureSnapshot({
     capturedOrder: captured, expectedCurrency: getPayPalCurrency(), expectedAmountCents,
   });

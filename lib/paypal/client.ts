@@ -265,3 +265,12 @@ export async function verifyPayPalWebhook(input: {
 
   return data?.verification_status === "SUCCESS";
 }
+export async function getPayPalOrder(paypalOrderId: string): Promise<PayPalCaptureResponse> {
+  const token = await getPayPalAccessToken();
+  const response = await fetch(`${getPayPalBaseUrl()}/v2/checkout/orders/${encodeURIComponent(paypalOrderId)}`, {
+    headers: { Authorization: `Bearer ${token}` }, cache: "no-store",
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || data?.id !== paypalOrderId) throw new Error("Unable to check PayPal order.");
+  return data as PayPalCaptureResponse;
+}
