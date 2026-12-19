@@ -26,3 +26,6 @@ android/
 !app/api/build/route.ts
 
 
+
+# TypeScript build cache
+*.tsbuildinfo
