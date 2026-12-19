@@ -316,7 +316,6 @@ export default function BuilderPage() {
   const [appName, setAppName] = useState("");
   const [moduleName, setModuleName] = useState("feature-showcase");
   const [uiPackName, setUiPackName] = useState("ui-pack-showcase-greenpink");
-  const [plan, setPlan] = useState("pro");
   const [adminName, setAdminName] = useState("");
   const [adminPassword, setAdminPassword] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -347,7 +346,7 @@ export default function BuilderPage() {
   const adminNameSectionRef = useRef<HTMLDivElement | null>(null);
   const adminPasswordSectionRef = useRef<HTMLDivElement | null>(null);
   const planSectionRef = useRef<HTMLDivElement | null>(null);
-  const planRef = useRef("pro");
+  const planRef = useRef("free");
   const supabase = useMemo(() => createClient(), []);
 
   const logBuilderOpened = async () => {
@@ -626,12 +625,6 @@ export default function BuilderPage() {
       draft?.uiPack ||
       "ui-pack-showcase-greenpink";
 
-    const nextPlan = (
-      params.get("plan") ||
-      draft?.plan ||
-      "pro"
-    ).toLowerCase();
-
     const nextAdminName =
       params.get("adminName") ||
       draft?.adminName ||
@@ -640,8 +633,6 @@ export default function BuilderPage() {
     setAppName(nextAppName);
     setModuleName(nextModuleName);
     setUiPackName(nextUiPackName);
-    setPlan(nextPlan);
-    planRef.current = nextPlan;
     setAdminName(nextAdminName);
     setAdminPassword("");
 
@@ -663,6 +654,7 @@ export default function BuilderPage() {
       if (!mounted) return;
       const authed = !error && !!data.user;
       setIsAuthed(authed);
+      if (data.user?.email) setAdminName(data.user.email.toLowerCase());
       setAuthLoading(false);
 
       if (authed) {
@@ -674,6 +666,7 @@ export default function BuilderPage() {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
       const authed = !!session?.user;
+      if (session?.user.email) setAdminName(session.user.email.toLowerCase());
       setIsAuthed(authed);
       setAuthLoading(false);
 
@@ -734,8 +727,6 @@ export default function BuilderPage() {
       return;
     }
 
-    const currentPlan = planRef.current;
-
     saveBuilderDraft({
       appName: buildParams.appName,
       module: buildParams.module,
@@ -750,48 +741,23 @@ export default function BuilderPage() {
     sessionStorage.setItem(CHECKOUT_PLAN_STORAGE_KEY, buildParams.plan);
     sessionStorage.setItem(CHECKOUT_ADMIN_NAME_STORAGE_KEY, buildParams.adminName);
 
-    if (currentPlan === "free") {
-      sessionStorage.removeItem(CHECKOUT_ADMIN_PASSWORD_STORAGE_KEY);
-
-      try {
-        setIsSubmitting(true);
-
-        const response = await fetch("/api/start-build", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(buildParams),
-        });
-
-        const data = await response.json();
-
-        if (!response.ok || !data?.ok || !data?.runId) {
-          throw new Error(data?.error || "Failed to start build.");
-        }
-
-        window.location.href = `/result?runId=${encodeURIComponent(data.runId)}`;
-      } catch (error) {
-        setSubmitError(error instanceof Error ? error.message : "Failed to start build.");
-        setIsSubmitting(false);
+    sessionStorage.removeItem(CHECKOUT_ADMIN_PASSWORD_STORAGE_KEY);
+    try {
+      setIsSubmitting(true);
+      const response = await fetch("/api/start-build", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(buildParams),
+      });
+      const data = await response.json();
+      if (!response.ok || !data?.ok || !data?.runId) {
+        throw new Error(data?.error || "Failed to start build.");
       }
-
-      return;
+      window.location.href = `/result?runId=${encodeURIComponent(data.runId)}`;
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : "Failed to start build.");
+      setIsSubmitting(false);
     }
-
-    sessionStorage.setItem(
-      CHECKOUT_ADMIN_PASSWORD_STORAGE_KEY,
-      buildParams.adminPassword,
-    );
-
-    const params = new URLSearchParams({
-      appName: buildParams.appName,
-      module: buildParams.module,
-      uiPack: buildParams.uiPack,
-      plan: buildParams.plan,
-      adminName: buildParams.adminName,
-    });
-    window.location.href = `/checkout?${params.toString()}`;
   };
 
   return (
@@ -918,7 +884,7 @@ export default function BuilderPage() {
             <span>{"→"}</span>
             <span>Admin</span>
             <span>{"→"}</span>
-            <span>Plan</span>
+            <span>Cloud access</span>
             <span>{"→"}</span>
             <span>Generate</span>
           </div>
@@ -1094,7 +1060,7 @@ export default function BuilderPage() {
                       <label className="text-sm font-semibold">Admin Email</label>
                       <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400">REQUIRED</span>
                     </div>
-                    <p className="text-xs text-slate-400">Used as your merchant login email inside your customer hub. The same email can be reused across multiple hubs. It cannot be changed after creation.</p>
+                    <p className="text-xs text-slate-400">Your verified sign-in email is used for merchant access across your hubs.</p>
                     <div
                       className={`rounded-2xl border bg-white px-4 py-3.5 text-base shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_10px_24px_rgba(15,23,42,0.04)] transition focus-within:ring-4 md:py-4 md:text-lg ${
                         validationErrors.adminName
@@ -1108,11 +1074,8 @@ export default function BuilderPage() {
                         autoCorrect="off"
                         spellCheck={false}
                         value={adminName}
-                        onChange={(e) => {
-                          setAdminName(e.target.value);
-                          setValidationErrors((prev) => ({ ...prev, adminName: false }));
-                        }}
-                        placeholder="Enter admin email"
+                        readOnly
+                        placeholder="Sign in to set your email"
                         className="w-full bg-transparent outline-none placeholder:text-slate-400"
                       />
                     </div>
@@ -1153,86 +1116,17 @@ export default function BuilderPage() {
                   <div className="h-px bg-gradient-to-r from-transparent via-slate-200 to-transparent" />
 
                   <div ref={planSectionRef}>
-                    <div className="mb-3 flex justify-between">
-                      <span className="text-xs text-slate-400">Choose plan</span>
-                      <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400">REQUIRED</span>
+                    <div className="mb-6 rounded-xl border border-indigo-200 bg-indigo-50/70 p-4">
+                      <div className="font-semibold text-[#0f172a]">Free generation</div>
+                      <p className="mt-2 text-xs leading-5 text-slate-600">
+                        Every hub includes 14 days of full cloud access. Renew for 30, 90 or 180 days.
+                        After expiry, data is read-only for 14 days and is then deleted if you do not renew.
+                      </p>
+                      <p className="mt-2 text-[11px] text-slate-500">Up to 3 hubs per account in a rolling 24-hour period.</p>
                     </div>
-
-                    <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          planRef.current = "free";
-                          setPlan("free");
-                          setSubmitError("");
-                          setValidationErrors((prev) => ({ ...prev, plan: false }));
-                        }}
-                        className={
-                          plan === "free"
-                            ? "relative flex min-h-[110px] flex-col rounded-xl border border-indigo-300 bg-indigo-50/70 p-4 text-left shadow-[0_0_0_1px_rgba(99,102,241,0.12),0_18px_38px_rgba(99,102,241,0.10)] transition hover:-translate-y-0.5"
-                            : "relative flex min-h-[110px] flex-col rounded-xl border border-slate-200 bg-white/80 p-4 text-left opacity-90 transition hover:border-slate-300 hover:bg-white"
-                        }
-                      >
-                        <div className="font-semibold text-[#0f172a]">Free</div>
-                        <div className="mt-2 text-xs text-slate-500">Full features · 7-day trial</div>
-                        <div className="mt-2 text-[11px] font-medium text-slate-400">7-day cloud backend included</div>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          planRef.current = "pro";
-                          setPlan("pro");
-                          setSubmitError("");
-                          setValidationErrors((prev) => ({ ...prev, plan: false }));
-                        }}
-                        className={
-                          plan === "pro"
-                            ? "relative flex min-h-[110px] flex-col rounded-xl border border-fuchsia-400 bg-gradient-to-br from-fuchsia-50 to-pink-50 p-4 text-left shadow-[0_0_0_1px_rgba(217,70,239,0.18),0_18px_38px_rgba(217,70,239,0.14)] transition hover:-translate-y-0.5"
-                            : "relative flex min-h-[110px] flex-col rounded-xl border border-slate-200 bg-white/80 p-4 text-left opacity-90 transition hover:border-slate-300 hover:bg-white"
-                        }
-                      >
-                        <div className="mb-3 inline-flex h-[22px] w-fit items-center rounded-full border border-fuchsia-200 bg-white/80 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-fuchsia-600">
-                          Recommended
-                        </div>
-                        <div className="font-semibold text-fuchsia-700">Pro</div>
-                        <div className="mt-2 text-xs text-fuchsia-600">Full features · long-term use</div>
-                        <div className="mt-2 text-[11px] font-medium text-fuchsia-500/90">30-day cloud backend included</div>
-                        {plan === "pro" ? (
-                          <div className="absolute right-4 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full bg-fuchsia-600 text-xs text-white">
-                            ✓
-                          </div>
-                        ) : null}
-                      </button>
-                    </div>
-
-                    {validationErrors.plan ? (
-                      <p className="-mt-2 mb-3 text-xs font-medium text-rose-500">Plan selection is required.</p>
-                    ) : null}
-
                     <div className="mb-3 text-center text-xs font-medium uppercase tracking-[0.14em] text-slate-400">
                       Ready to generate
                     </div>
-
-                    {plan === "free" ? (
-                      <div className="mb-3 text-center px-2 py-2">
-                        <div className="text-[12px] font-medium text-slate-600">
-                          Free trial includes full customer hub generation
-                        </div>
-                        <div className="mt-1 text-[11px] text-slate-500">
-                          Cloud backend is included for 7 days. After expiry, this hub becomes read-only. To upgrade, generate a new Pro hub.
-                        </div>
-                      </div>
-                    ) : plan === "pro" ? (
-                      <div className="mb-3 text-center px-2 py-2">
-                        <div className="text-[12px] font-medium text-slate-600">
-                          Customer hub generation is a one-time payment
-                        </div>
-                        <div className="mt-1 text-[11px] text-slate-500">
-                          Cloud backend is included for 30 days. After expiry, the customer hub becomes read-only until renewed.
-                        </div>
-                      </div>
-                    ) : null}
 
                     <button
                       type="button"

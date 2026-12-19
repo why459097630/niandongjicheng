@@ -382,6 +382,12 @@ async function scheduleRetryOrManualReview(
 async function applyRenewalToStore(order: StripeOrderRecord) {
   const payload = readRenewOrderPayload(order);
   getRenewDays(payload.renewId);
+  if (order.paid_at) {
+    const { error: paymentError } = await getAppCloudSupabase().rpc("ndjc_record_renewal_payment", {
+      p_order_id: order.id, p_store_id: payload.storeId, p_paid_at: order.paid_at,
+    });
+    if (paymentError) throw new Error(paymentError.message);
+  }
   const { error } = await getAppCloudSupabase().rpc("apply_cloud_renewal", {
     p_order_id: order.id,
     p_store_id: payload.storeId,

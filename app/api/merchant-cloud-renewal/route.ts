@@ -30,7 +30,7 @@ export async function POST(request: Request) {
     const body = await request.json().catch(() => null);
     const storeId = typeof body?.storeId === "string" ? body.storeId.trim() : "";
     if (!storeId || storeId.length > 200) throw new RenewalRequestError(400, "Invalid store ID.");
-    const { userId, store } = await authorizeMerchantRenewal(token, storeId);
+    const { userId, store } = await authorizeMerchantRenewal(token, storeId, body.action === "status");
     if (body.action === "quote") {
       const periods = (["30d", "90d", "180d"] as const).map(id => ({
         id, days: Number(id.slice(0, -1)), amountCents: getPayPalRenewAmountCents(id),

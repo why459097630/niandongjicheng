@@ -8,7 +8,7 @@ function required(name: string) {
   return value;
 }
 
-export async function authorizeMerchantRenewal(token: string, storeId: string) {
+export async function authorizeMerchantRenewal(token: string, storeId: string, allowExpired = false) {
   if (!token || !storeId) throw new RenewalRequestError(401, "Merchant sign-in required.");
   const cloud = createClient(required("APP_CLOUD_SUPABASE_URL"), required("APP_CLOUD_SUPABASE_SECRET_KEY"), {
     auth: { persistSession: false, autoRefreshToken: false },
@@ -25,8 +25,7 @@ export async function authorizeMerchantRenewal(token: string, storeId: string) {
   if (membership.error || store.error) throw new Error("Unable to verify cloud store.");
   if (!membership.data || !store.data) throw new RenewalRequestError(403, "This store is unavailable to this account.");
   const row = store.data;
-  if (row.plan_type !== "paid") throw new RenewalRequestError(403, "Trial stores do not support paid cloud renewal.");
-  if (row.service_status === "deleted" || (row.delete_at && Date.parse(row.delete_at) <= Date.now())) {
+  if (row.service_status === "deleted" || (!allowExpired && row.delete_at && Date.parse(row.delete_at) <= Date.now())) {
     throw new RenewalRequestError(403, "This cloud store can no longer be renewed.");
   }
 
@@ -35,9 +34,9 @@ export async function authorizeMerchantRenewal(token: string, storeId: string) {
   const { data: builds, error } = await createAdminClient().from("builds")
     .select("user_id, plan").eq("store_id", storeId).eq("status", "success").limit(2);
   if (error) throw new Error("Unable to verify Web build ownership.");
-  const owners = new Set((builds || []).filter(b => b.plan !== "free" && b.user_id).map(b => String(b.user_id)));
-  if (owners.size !== 1 || (builds || []).some(b => b.plan === "free" || !b.user_id)) {
-    throw new RenewalRequestError(403, "A unique paid Web build was not found for this store.");
+  const owners = new Set((builds || []).filter(b => b.user_id).map(b => String(b.user_id)));
+  if (owners.size !== 1 || (builds || []).some(b => !b.user_id)) {
+    throw new RenewalRequestError(403, "A unique Web build was not found for this store.");
   }
   return { userId: [...owners][0], store: row };
 }

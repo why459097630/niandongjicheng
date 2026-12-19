@@ -10,7 +10,8 @@ function loadModule(file, mocks) {
   }).outputText
   const module = { exports: {} }
   vm.runInNewContext(source, {
-    module, exports: module.exports, process: { env: { APP_CLOUD_SUPABASE_URL: 'https://cloud.test', APP_CLOUD_SUPABASE_SECRET_KEY: 'test' } },
+    module, exports: module.exports, Date,
+    process: { env: { APP_CLOUD_SUPABASE_URL: 'https://cloud.test', APP_CLOUD_SUPABASE_SECRET_KEY: 'test' } },
     require: name => {
       if (!(name in mocks)) throw new Error('Unexpected import ' + name)
       return mocks[name]
@@ -21,7 +22,7 @@ function loadModule(file, mocks) {
 class RequestError extends Error {
   constructor(status, message) { super(message); this.status = status }
 }
-function authorization({ user = { id: 'auth-user' }, membership = { store_id: 'store' }, store = { plan_type: 'paid', service_status: 'active' }, builds = [{ user_id: 'web-user', plan: 'pro' }] } = {}) {
+function authorization({ user = { id: 'auth-user' }, membership = { store_id: 'store' }, store = { plan_type: 'standard', service_status: 'active' }, builds = [{ user_id: 'web-user', plan: 'free' }] } = {}) {
   const cloud = {
     auth: { getUser: async () => ({ data: { user }, error: user ? null : new Error('invalid') }) },
     from: table => ({ select() { return this }, eq() { return this },
@@ -34,15 +35,19 @@ function authorization({ user = { id: 'auth-user' }, membership = { store_id: 's
     '@/lib/paypal/cloudRenewalCheckout': { RenewalRequestError: RequestError }
   }).authorizeMerchantRenewal
 }
-test('renewal requires an authenticated active store membership and paid build', async () => {
-  const result = await authorization()('token', 'store')
-  assert.equal(result.userId, 'web-user')
+test('all store types can renew with a verified membership and unique Web owner', async () => {
+  for (const plan_type of ['standard', 'trial', 'paid']) {
+    const result = await authorization({ store: { plan_type, service_status: 'active' } })('token', 'store')
+    assert.equal(result.userId, 'web-user')
+  }
+})
+test('renewal rejects unverified, foreign, deleted and ambiguous stores', async () => {
   for (const options of [
     { user: null }, { user: { id: 'anon', is_anonymous: true } }, { membership: null },
-    { store: { plan_type: 'trial', service_status: 'active' } },
-    { store: { plan_type: 'paid', service_status: 'deleted' } },
-    { store: { plan_type: 'paid', service_status: 'read_only', delete_at: '2000-01-01' } },
-    { builds: [] }, { builds: [{ user_id: 'a', plan: 'pro' }, { user_id: 'b', plan: 'pro' }] }
+    { store: { service_status: 'deleted' } },
+    { store: { service_status: 'read_only', delete_at: '2000-01-01' } },
+    { builds: [] }, { builds: [{ user_id: 'a' }, { user_id: 'b' }] }
   ]) await assert.rejects(authorization(options)('token', 'store'))
   await assert.rejects(authorization()('', 'store'))
+  assert.equal((await authorization({ store: { service_status: 'read_only', delete_at: '2000-01-01' } })('token', 'store', true)).userId, 'web-user')
 })

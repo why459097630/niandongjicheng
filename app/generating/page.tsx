@@ -406,7 +406,7 @@ export default function GeneratingPage() {
                     You do not need to keep this page open. Once the build is finished, you can go to the History page and download the APK there.
                   </div>
                   <div className="mt-2 text-sm leading-7 text-slate-500">
-                    Free builds may take longer during peak times because paid builds are prioritized.
+                    Please keep this page open while your customer hub is being prepared.
                   </div>
                 </div>
 

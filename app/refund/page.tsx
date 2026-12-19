@@ -11,18 +11,18 @@ export default function RefundPage() {
     <LegalPageShell
       badge="Refund"
       title="Refund Policy"
-      description="This Refund Policy explains how setup payment, generation issues, duplicate payments, and cloud renewal payments are handled."
+      description="This Refund Policy explains how generation issues, duplicate payments, and cloud renewal payments are handled."
     >
       <div className="space-y-8 text-[15px] leading-[1.85] text-[#475569]">
         <section>
           <h2 className="text-xl font-bold tracking-[-0.02em] text-[#0f172a]">
-            Setup payment
+            Free generation
           </h2>
           <p className="mt-3">
-            If PWA generation fails and the issue cannot be fixed after review, you may request a refund for the setup payment.
+            Customer hub generation is free. If generation fails, contact support with your account email and generation details.
           </p>
           <p className="mt-3">
-            If the generated PWA package has already been delivered successfully, the setup payment is generally non-refundable.
+            Cloud renewal payments are handled under the policy below.
           </p>
         </section>
 
@@ -31,7 +31,7 @@ export default function RefundPage() {
             Generation issues
           </h2>
           <p className="mt-3">
-            If you experience a technical issue during generation, contact support with your account email, payment date, and any available order or generation details. The issue will be reviewed based on the available service records.
+            If you experience a technical issue during generation, contact support with your account email and any available generation details. The issue will be reviewed based on the available service records.
           </p>
         </section>
 

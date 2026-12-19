@@ -124,16 +124,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (ownedBuild.plan === "free") {
-      return NextResponse.json(
-        {
-          ok: false,
-          error: "Free builds do not support paid cloud renewal.",
-        },
-        { status: 403 },
-      );
-    }
-
     await assertStoreCanBeRenewed(storeId);
 
     const checkout = await createCloudRenewalCheckout({

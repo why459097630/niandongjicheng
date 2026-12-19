@@ -678,7 +678,7 @@ export default function Home() {
               </div>
             </div>
             <p className="text-[17px] leading-[1.85] text-[#475569]">
-              The setup price is $99. It includes your generated customer hub and 30 days of cloud service. That is far lower than hiring developers to build a custom app from scratch. Cloud renewal is available after that: 30 days for $49, 90 days for $139, or 180 days for $269.
+              Customer hub generation is free and includes 14 days of full cloud access. Renew manually for 30 days for $49, 90 days for $139, or 180 days for $269. After expiry, data remains read-only for 14 days before deletion if you do not renew.
             </p>
           </div>
 
@@ -758,7 +758,7 @@ export default function Home() {
               Clear payment path
             </h3>
             <p className="mt-3 text-sm leading-7 text-[#64748b]">
-              Review setup payment, cloud renewal, and refund review rules before using the builder.
+              Review free generation, cloud renewal, and refund rules before using the builder.
             </p>
           </div>
 

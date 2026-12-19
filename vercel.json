@@ -4,6 +4,10 @@
     {
       "path": "/api/stripe/compensate",
       "schedule": "0 3 * * *"
+    },
+    {
+      "path": "/api/cloud-lifecycle",
+      "schedule": "15 3 * * *"
     }
   ]
 }

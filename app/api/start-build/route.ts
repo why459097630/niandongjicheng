@@ -1,11 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { startPwaGeneration } from '@/lib/pwa/startPwaGeneration';
 import { BuildRequest } from '@/lib/build/types';
-import { provisionStore } from '@/lib/build/provisionStore';
+import { generateFreeHub, GenerationError } from '@/lib/build/generateFreeHub';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { syncAuthUserProfile } from '@/lib/build/storage';
-import { assertAdminAccess } from '@/lib/chat/assertAdminAccess';
 
 type StartBuildRequestBody = Partial<BuildRequest> & {
   adminName?: string;
@@ -31,14 +29,6 @@ function isValidAdminEmail(value: string): boolean {
 
 function isValidAdminPassword(value: string): boolean {
   return value.length >= 6 && value.length <= 64;
-}
-
-const FREE_DAILY_GENERATION_LIMIT = 3;
-const FREE_DAILY_GENERATION_LIMIT_MESSAGE =
-  "You have reached today's free generation limit. Please try again tomorrow or choose Pro for more generations.";
-
-function getFreeDailyLimitStartIso(): string {
-  return new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 }
 
 export async function POST(request: NextRequest) {
@@ -71,7 +61,6 @@ export async function POST(request: NextRequest) {
     let appName = '';
     let moduleId = 'feature-showcase';
     let uiPackId = 'ui-pack-showcase-greenpink';
-    let plan = 'pro';
     let iconUrl: string | null = null;
     let iconDataUrl: string | null = null;
     let adminName = '';
@@ -83,7 +72,6 @@ export async function POST(request: NextRequest) {
       appName = String(formData.get('appName') || '').trim();
       moduleId = String(formData.get('module') || 'feature-showcase').trim();
       uiPackId = String(formData.get('uiPack') || 'ui-pack-showcase-greenpink').trim();
-      plan = String(formData.get('plan') || 'pro').trim();
       iconUrl = String(formData.get('iconUrl') || '').trim() || null;
       adminName = String(formData.get('adminName') || '').trim().toLowerCase();
       adminPassword = String(formData.get('adminPassword') || '');
@@ -98,7 +86,6 @@ export async function POST(request: NextRequest) {
       appName = (body.appName || '').trim();
       moduleId = (body.module || 'feature-showcase').trim();
       uiPackId = (body.uiPack || 'ui-pack-showcase-greenpink').trim();
-      plan = (body.plan || 'pro').trim();
       iconUrl = body.iconUrl || null;
       iconDataUrl = body.iconDataUrl || null;
       adminName = (body.adminName || '').trim().toLowerCase();
@@ -155,110 +142,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (plan !== "free") {
-      return NextResponse.json(
-        {
-          ok: false,
-          error: "Paid builds must go through Stripe checkout.",
-        },
-        { status: 403 },
-      );
-    }
-
-    const adminCheck = await assertAdminAccess();
-    const isAdmin = adminCheck.ok;
-    const buildPriority = isAdmin ? "admin" : "free";
-
-    if (!isAdmin) {
-      const freeDailyLimitStart = getFreeDailyLimitStartIso();
-
-      const { count: recentFreeBuildCount, error: recentFreeBuildError } = await supabase
-        .from('builds')
-        .select('id', { count: 'exact', head: true })
-        .eq('user_id', user.id)
-        .eq('plan', 'free')
-        .gte('created_at', freeDailyLimitStart);
-
-      if (recentFreeBuildError) {
-        return NextResponse.json(
-          {
-            ok: false,
-            error: recentFreeBuildError.message,
-          },
-          { status: 500 },
-        );
-      }
-
-      if ((recentFreeBuildCount || 0) >= FREE_DAILY_GENERATION_LIMIT) {
-        return NextResponse.json(
-          {
-            ok: false,
-            error: FREE_DAILY_GENERATION_LIMIT_MESSAGE,
-          },
-          { status: 429 },
-        );
-      }
-    }
-
-    const provisionResult = await provisionStore({
-      module: moduleId,
-      plan,
-      adminName,
-      adminPassword,
+    const result = await generateFreeHub(adminSupabase, user, {
+      appName, module: moduleId, uiPack: uiPackId, plan: "free",
+      iconUrl, iconDataUrl, adminName, adminPassword,
     });
-
-    if (!provisionResult.ok) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error: provisionResult.error,
-        },
-        { status: 400 },
-      );
-    }
-
-    const payload: BuildRequest & {
-      adminName?: string;
-      merchantEmail?: string;
-      storeId: string;
-      iconUrl?: string | null;
-      iconDataUrl?: string | null;
-      userId: string;
-      buildPriority: "admin" | "free";
-    } = {
-      appName,
-      module: moduleId,
-      uiPack: uiPackId,
-      plan,
-      iconUrl,
-      iconDataUrl,
-      adminName,
-      merchantEmail: (user.email || "").trim().toLowerCase(),
-      storeId: provisionResult.storeId,
-      userId: user.id,
-      buildPriority,
-    };
-
-    const result = await startPwaGeneration(adminSupabase, payload);
-
-    if (!result.ok) {
-      return NextResponse.json(result, { status: 400 });
-    }
-
-    return NextResponse.json(
-      {
-        ...result,
-        storeId: provisionResult.storeId,
-      },
-      { status: 200 },
-    );
+    return NextResponse.json(result);
   } catch (error) {
     return NextResponse.json(
       {
         ok: false,
         error: error instanceof Error ? error.message : 'Failed to start build.',
       },
-      { status: 500 },
+      { status: error instanceof GenerationError ? error.status : 500 },
     );
   }
 }

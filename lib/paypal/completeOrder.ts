@@ -2,10 +2,11 @@ import {
   getOrderBySessionId, markOrderPaidBySession, syncOrderCheckoutSnapshot,
 } from "@/lib/stripe/orders";
 import { processStripeOrderById } from "@/lib/stripe/compensation";
-import { capturePayPalOrder, readPayPalCaptureSnapshot, type PayPalCaptureResponse } from "@/lib/paypal/client";
+import { capturePayPalOrder, getPayPalOrder, readPayPalCaptureSnapshot, type PayPalCaptureResponse } from "@/lib/paypal/client";
 import {
   getPayPalCurrency, getPayPalGenerateAmountCents, getPayPalPriceMarker, getPayPalRenewAmountCents,
 } from "@/lib/paypal/pricing";
+import { cloudRpc } from "@/lib/build/appCloud";
 import { RenewalRequestError } from "@/lib/paypal/cloudRenewalCheckout";
 
 export async function completePayPalOrder(paypalOrderId: string, expectedKind?: string, completedCapture?: PayPalCaptureResponse) {
@@ -29,7 +30,17 @@ export async function completePayPalOrder(paypalOrderId: string, expectedKind?: 
   }
   const expectedAmountCents = order.order_kind === "generate_app"
     ? getPayPalGenerateAmountCents() : getPayPalRenewAmountCents(order.renew_id || "");
-  const captured = completedCapture || await capturePayPalOrder(paypalOrderId);
+  let approvedCapture = completedCapture;
+  if (order.order_kind === "renew_cloud") {
+    if (!order.store_id) throw new RenewalRequestError(400, "Renewal store is missing.");
+    const providerOrder = completedCapture || await getPayPalOrder(paypalOrderId);
+    if (providerOrder.status !== "APPROVED" && providerOrder.status !== "COMPLETED") {
+      throw new RenewalRequestError(409, "PayPal approval is required.");
+    }
+    if (providerOrder.status === "COMPLETED") approvedCapture = providerOrder;
+    await cloudRpc("ndjc_begin_cloud_renewal", { p_order_id: order.id, p_store_id: order.store_id });
+  }
+  const captured = approvedCapture || await capturePayPalOrder(paypalOrderId);
   const snapshot = readPayPalCaptureSnapshot({
     capturedOrder: captured, expectedCurrency: getPayPalCurrency(), expectedAmountCents,
   });

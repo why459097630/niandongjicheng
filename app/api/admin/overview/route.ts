@@ -1259,8 +1259,7 @@ export async function GET() {
     const effectiveStores = normalizedStores.filter((row) => row.service_status !== "deleted").length;
     const readOnlyStores = normalizedStores.filter((row) => row.service_status === "read_only").length;
     const deletedStores = normalizedStores.filter((row) => row.service_status === "deleted").length;
-    const trialStores = normalizedStores.filter((row) => row.plan_type === "trial").length;
-    const paidStores = normalizedStores.filter((row) => row.plan_type === "paid").length;
+    const standardStores = normalizedStores.filter((row) => row.plan_type === "standard").length;
 
     const expiring7dStores = normalizedStores.filter(
       (row) =>
@@ -1752,8 +1751,7 @@ export async function GET() {
           { title: "有效 Store", value: formatCount(effectiveStores), hint: "service_status!=deleted" },
           { title: "只读 Store", value: formatCount(readOnlyStores), hint: "service_status=read_only" },
           { title: "已删除 Store", value: formatCount(deletedStores), hint: "service_status=deleted" },
-          { title: "试用 Store", value: formatCount(trialStores), hint: "plan_type=trial" },
-          { title: "付费 Store", value: formatCount(paidStores), hint: "plan_type=paid" },
+          { title: "统一商铺", value: formatCount(standardStores), hint: "plan_type=standard" },
           { title: "有资料商户", value: formatCount(storeProfiles.length), hint: "store_profiles" },
           { title: "激活 membership", value: formatCount(activeMemberships), hint: "store_memberships" },
         ],

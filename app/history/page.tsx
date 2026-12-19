@@ -534,7 +534,7 @@ export default function HistoryPage() {
               const isCloudDeleted = item.cloudStatus === "deleted";
               const canDownload = canDownloadBuild(item);
 
-              const isPaidSuccess = item.stage === "success" && item.mode === "Paid Purchase";
+              const isSuccessfulBuild = item.stage === "success";
               const isRenewOrderBlocked =
                 item.renewCompensationStatus === "pending_retry" ||
                 item.renewCompensationStatus === "retrying" ||
@@ -545,13 +545,13 @@ export default function HistoryPage() {
                 item.cloudStatus === "active" || item.cloudStatus === "read_only";
 
               const canStartRenewCloud =
-                isPaidSuccess &&
+                isSuccessfulBuild &&
                 Boolean(item.storeId) &&
                 isRenewableCloudStatus &&
                 !isRenewOrderBlocked;
 
               const showRenewUnavailable =
-                isPaidSuccess && (!item.storeId || !isRenewableCloudStatus);
+                isSuccessfulBuild && (!item.storeId || !isRenewableCloudStatus);
 
               const renewUnavailableLabel =
                 item.cloudStatus === "deleted" ? "Cloud deleted" : "Cloud unavailable";
@@ -685,7 +685,7 @@ export default function HistoryPage() {
       </div>
     )}
 
-    {isPaidSuccess ? (
+    {isSuccessfulBuild ? (
       canStartRenewCloud ? (
         <button
           type="button"

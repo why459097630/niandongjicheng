@@ -2,8 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 import sharp from "sharp";
-import { provisionStore } from "@/lib/build/provisionStore";
-import { startPwaGeneration } from "@/lib/pwa/startPwaGeneration";
+import { generateFreeHub, GenerationError } from "@/lib/build/generateFreeHub";
 import { syncAuthUserProfile } from "@/lib/build/storage";
 
 export const runtime = "nodejs";
@@ -103,24 +102,6 @@ export async function GET(req: NextRequest) {
   }
 }
 
-// Verify any existing merchant password before provisionStore links an existing account.
-// The original provisioning function can reuse an existing email without checking its password.
-async function verifyExistingMerchant(cloud: SupabaseClient, email: string, password: string): Promise<boolean> {
-  let found = false;
-  for (let page = 1; page <= 100; page++) {
-    const { data, error } = await cloud.auth.admin.listUsers({ page, perPage: 1000 });
-    if (error) throw new Error("Merchant lookup unavailable");
-    if (data.users.some(u => u.email?.trim().toLowerCase() === email)) { found = true; break; }
-    if (data.users.length < 1000) break;
-    if (page === 100) throw new Error("Merchant lookup limit reached");
-  }
-  if (!found) return true;
-  const verifier = service(required("APP_CLOUD_SUPABASE_URL"), required("APP_CLOUD_SUPABASE_SECRET_KEY"));
-  const { error } = await verifier.auth.signInWithPassword({ email, password });
-  await verifier.auth.signOut({ scope: "local" }).catch(() => null);
-  return !error;
-}
-
 export async function POST(req: NextRequest) {
   try {
     const web = webCloud();
@@ -171,29 +152,18 @@ export async function POST(req: NextRequest) {
       return fail("Unable to process logo image.", 400);
     }
     return await createShop(web, user, name, email, password, "data:image/png;base64," + png.toString("base64"));
-  } catch {
+  } catch (error) {
+    if (error instanceof GenerationError) return fail(error.message, error.status);
     return fail("Unable to create shop. Check your shop list before retrying.", 503);
   }
 }
 
 async function createShop(web: SupabaseClient, user: User, name: string, email: string, password: string, iconDataUrl: string) {
-  const since = new Date(Date.now() - 86400000).toISOString();
-  const { count, error } = await web.from("builds").select("id", { count: "exact", head: true })
-    .eq("user_id", user.id).eq("plan", "free").gte("created_at", since);
-  if (error) throw new Error("Quota unavailable");
-  if ((count || 0) >= 3) return fail("Free generation limit reached for the last 24 hours.", 429);
-  if (!(await verifyExistingMerchant(appCloud(), email, password)))
-    return fail("This merchant account already exists. Enter its existing password.", 409);
   await syncAuthUserProfile(web, user);
-  // Validate configuration before allocating a store.
   pwaBase();
-  const provision = await provisionStore({ module: "feature-showcase", plan: "free", adminName: email, adminPassword: password });
-  if (!provision.ok) throw new Error("Provisioning failed");
-  const result = await startPwaGeneration(web, {
+  const result = await generateFreeHub(web, user, {
     appName: name, module: "feature-showcase", uiPack: "ui-pack-showcase-greenpink",
-    plan: "free", iconDataUrl, storeId: provision.storeId, userId: user.id,
-    merchantEmail: email, buildPriority: "free",
+    plan: "free", iconDataUrl, adminName: email, adminPassword: password,
   });
-  if (!result.ok) throw new Error("Generation failed");
-  return response({ ok: true, storeId: provision.storeId });
+  return response({ ok: true, storeId: result.storeId });
 }
