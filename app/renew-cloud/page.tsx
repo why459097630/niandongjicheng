@@ -911,8 +911,8 @@ useEffect(() => {
               </div>
 
               {!canRenewCloud && <div role="status" className="text-sm leading-6 text-slate-600">
-                {availability === "unavailable" ? "This cloud store can no longer be renewed." : statusError ? "Unable to verify cloud status." : "Checking cloud status…"}
-                {statusError && <button type="button" className="ml-2 font-semibold underline" onClick={() => setStatusAttempt(n => n + 1)}>Retry</button>}
+                {availability === "unavailable" ? "This cloud store can no longer be renewed." : !storeId ? "Select a customer hub from History to renew." : statusError || verified ? "Unable to verify cloud status." : "Checking cloud status…"}
+                {(statusError || (verified && availability === "unknown")) && <button type="button" className="ml-2 font-semibold underline" onClick={() => setStatusAttempt(n => n + 1)}>Retry</button>}
               </div>}
               {canRenewCloud && <button
                 type="button"

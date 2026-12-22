@@ -29,3 +29,7 @@ android/
 
 # TypeScript build cache
 *.tsbuildinfo
+
+# Playwright artifacts
+/test-results/
+/playwright-report/

@@ -51,3 +51,10 @@ test('renewal rejects unverified, foreign, deleted and ambiguous stores', async 
   await assert.rejects(authorization()('', 'store'))
   assert.equal((await authorization({ store: { service_status: 'read_only', delete_at: '2000-01-01' } })('token', 'store', true)).userId, 'web-user')
 })
+
+test('status and quote can read deleted stores without allowing checkout', async () => {
+  const authorize = authorization({ store: { service_status: 'deleted' } })
+  assert.equal((await authorize('token', 'store', true)).store.service_status, 'deleted')
+  await assert.rejects(authorize('token', 'store'))
+  await assert.rejects(authorization({ store: { service_status: 'unknown' } })('token', 'store'))
+})
