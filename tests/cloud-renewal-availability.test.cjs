@@ -30,3 +30,13 @@ test('renewal estimates use 24-hour days and the later base', () => {
   assert.equal(estimateRenewalEnd('2027-03-13T12:00:00-05:00', 1, now), '2027-03-14T17:00:00.000Z')
   assert.equal(estimateRenewalEnd(null, 30, now), '2027-01-31T12:00:00.000Z')
 })
+
+test('remaining days use elapsed 24-hour periods rounded up', () => {
+  const { cloudDaysRemaining } = mod.exports
+  for (const [offset, expected] of [[-1, 0], [0, 0], [1, 1], [86400000, 1],
+    [86400001, 2], [11.5 * 86400000, 12]]) {
+    assert.equal(cloudDaysRemaining(new Date(now + offset).toISOString(), now), expected)
+  }
+  assert.equal(cloudDaysRemaining(null, now), null)
+  assert.equal(cloudDaysRemaining('invalid', now), null)
+})

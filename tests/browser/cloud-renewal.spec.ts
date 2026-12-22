@@ -90,3 +90,12 @@ test("状态确认后按所选周期创建订单", async ({ page }) => {
   expect(statusCalls).toBeGreaterThanOrEqual(2);
   expect(order).toEqual({ storeId: id, renewId: "90d" });
 });
+
+test("剩余不足十二天按实际时长向上取整", async ({ page }) => {
+  const now = Date.now();
+  await page.clock.setFixedTime(new Date(now));
+  const current = store("active", now + 11.5 * day);
+  await page.route("**/api/cloud-renewal-status?*", r => r.fulfill({ json: { ok: true, store: current } }));
+  await open(page);
+  await expect(page.getByText("12 days left", { exact: true })).toBeVisible();
+});

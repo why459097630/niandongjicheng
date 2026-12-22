@@ -13,3 +13,9 @@ export function estimateRenewalEnd(end: string | null, days: number, now: number
   const parsed = end ? Date.parse(end) : NaN
   return new Date(Math.max(Number.isFinite(parsed) ? parsed : now, now) + days * 86400000).toISOString()
 }
+
+export function cloudDaysRemaining(end: string | null | undefined, now: number): number | null {
+  const parsed = end ? Date.parse(end) : NaN
+  if (!Number.isFinite(parsed)) return null
+  return Math.max(0, Math.ceil((parsed - now) / 86400000))
+}

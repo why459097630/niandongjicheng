@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import SiteHeader from "@/components/layout/SiteHeader";
-import { estimateRenewalEnd, renewalAvailability } from "@/lib/paypal/cloudRenewalDomain";
+import { cloudDaysRemaining, estimateRenewalEnd, renewalAvailability } from "@/lib/paypal/cloudRenewalDomain";
 import { ArrowLeft, ArrowRight, CheckCircle2, Info } from "lucide-react";
 
 const RENEW_APP_NAME_STORAGE_KEY = "ndjc_renew_app_name";
@@ -42,16 +42,6 @@ function formatTime(value: string) {
     hour: "numeric",
     minute: "2-digit",
   }).format(date);
-}
-
-function getCloudDaysLeft(value: string): number | null {
-  const expiryDate = new Date(value);
-
-  if (Number.isNaN(expiryDate.getTime())) {
-    return null;
-  }
-
-  return Math.max(0, Math.ceil((expiryDate.getTime() - Date.now()) / 86400000));
 }
 
 export default function CloudRenewPage() {
@@ -512,7 +502,7 @@ useEffect(() => {
   const renewalStart = isRenewalFromCurrentExpiry && verified?.end ? formatTime(verified.end) : "Upon payment confirmation";
   const nextExpiry = verified && (availability === "scheduled" || availability === "payment")
     ? estimateRenewalEnd(verified.end, renewDays, now) : "";
-  const daysUntilExpiry = getCloudDaysLeft(cloudExpiresAt);
+  const daysUntilExpiry = cloudDaysRemaining(cloudExpiresAt, now);
   const expiryCountdownLabel =
     daysUntilExpiry === null
       ? null
