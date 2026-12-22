@@ -40,7 +40,7 @@ async function assertStoreCanBeRenewed(storeId: string) {
     throw new Error("This cloud store has already been deleted and cannot be renewed.");
   }
 
-  if (store.service_status === "deleted") {
+  if (store.service_status !== "active" && store.service_status !== "read_only") {
     throw new Error("Deleted cloud stores cannot be renewed.");
   }
 

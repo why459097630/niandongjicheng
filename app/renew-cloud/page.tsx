@@ -2,12 +2,22 @@
 
 import { useEffect, useRef, useState } from "react";
 import SiteHeader from "@/components/layout/SiteHeader";
+import { estimateRenewalEnd, renewalAvailability } from "@/lib/paypal/cloudRenewalDomain";
 import { ArrowLeft, ArrowRight, CheckCircle2, Info } from "lucide-react";
 
 const RENEW_APP_NAME_STORAGE_KEY = "ndjc_renew_app_name";
 const RENEW_STORE_ID_STORAGE_KEY = "ndjc_renew_store_id";
 const RENEW_CLOUD_STATUS_STORAGE_KEY = "ndjc_renew_cloud_status";
 const RENEW_CLOUD_EXPIRES_AT_STORAGE_KEY = "ndjc_renew_cloud_expires_at";
+
+type RenewalStore = { store_id: string; service_status: string; service_end_at: string | null; delete_at: string | null };
+
+async function fetchRenewalStore(storeId: string, signal?: AbortSignal): Promise<RenewalStore> {
+  const response = await fetch("/api/cloud-renewal-status?storeId=" + encodeURIComponent(storeId), { cache: "no-store", signal });
+  const data = await response.json();
+  if (!response.ok || !data?.ok || data.store?.store_id !== storeId) throw new Error("Status unavailable");
+  return data.store;
+}
 
 type RenewCloudBuildItem = {
   appName?: string | null;
@@ -41,42 +51,7 @@ function getCloudDaysLeft(value: string): number | null {
     return null;
   }
 
-  if (expiryDate.getTime() - Date.now() <= 0) {
-    return 0;
-  }
-
-  const now = new Date();
-  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const expiryDayStart = new Date(
-    expiryDate.getFullYear(),
-    expiryDate.getMonth(),
-    expiryDate.getDate(),
-  ).getTime();
-  const oneDayMs = 24 * 60 * 60 * 1000;
-
-  return Math.max(0, Math.floor((expiryDayStart - todayStart) / oneDayMs));
-}
-
-function addDays(value: string | Date, days: number) {
-  const date = value instanceof Date ? new Date(value.getTime()) : new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  date.setDate(date.getDate() + days);
-  return date.toISOString();
-}
-
-function getRenewalBaseDate(cloudExpiresAt: string, cloudStatus: string) {
-  const now = new Date();
-  const currentExpiryDate = new Date(cloudExpiresAt);
-
-  if (
-    cloudStatus === "active" &&
-    !Number.isNaN(currentExpiryDate.getTime()) &&
-    currentExpiryDate.getTime() > now.getTime()
-  ) {
-    return currentExpiryDate;
-  }
-
-  return now;
+  return Math.max(0, Math.ceil((expiryDate.getTime() - Date.now()) / 86400000));
 }
 
 export default function CloudRenewPage() {
@@ -90,6 +65,9 @@ const RENEW_OPTIONS = [
   const [storeId, setStoreId] = useState("");
   const [cloudStatus, setCloudStatus] = useState("");
   const [cloudExpiresAt, setCloudExpiresAt] = useState("");
+  const [verifiedStore, setVerifiedStore] = useState<{ storeId: string; status: string; end: string | null; deletion: string | null } | null>(null);
+  const [statusError, setStatusError] = useState(false);
+  const [statusAttempt, setStatusAttempt] = useState(0);
   const [isPageReady, setIsPageReady] = useState(false);
   const [isHeaderCompact, setIsHeaderCompact] = useState(false);
   const [selectedRenewId, setSelectedRenewId] = useState<(typeof RENEW_OPTIONS)[number]["id"]>("180d");
@@ -148,6 +126,28 @@ useEffect(() => {
   setCloudExpiresAt(nextCloudExpiresAt);
   setIsPageReady(true);
 }, []);
+
+useEffect(() => {
+  if (!isPageReady || !storeId) return;
+  const controller = new AbortController();
+  setVerifiedStore(null);
+  setStatusError(false);
+  void (async () => {
+    try {
+      const store = await fetchRenewalStore(storeId, controller.signal);
+      if (controller.signal.aborted) return;
+      setVerifiedStore({ storeId, status: store.service_status, end: store.service_end_at, deletion: store.delete_at });
+      const availability = renewalAvailability(store.service_status, store.service_end_at, store.delete_at, Date.now());
+      setCloudStatus(availability === "unavailable" ? "deleted" : availability === "payment" && store.service_end_at ? "read_only" : store.service_status);
+      setCloudExpiresAt(store.service_end_at || "");
+    } catch {
+      if (!controller.signal.aborted) setStatusError(true);
+    }
+  })();
+  const onFocus = () => setStatusAttempt(n => n + 1);
+  window.addEventListener("focus", onFocus);
+  return () => { controller.abort(); window.removeEventListener("focus", onFocus); };
+}, [isPageReady, storeId, statusAttempt, hasRenewSuccess]);
 
 useEffect(() => {
   if (!isPageReady) return;
@@ -504,21 +504,20 @@ useEffect(() => {
     RENEW_OPTIONS.find((option) => option.id === selectedRenewId) ?? RENEW_OPTIONS[0];
   const renewDays = selectedRenewOption.days;
   const renewPrice = selectedRenewOption.priceLabel;
-  const renewalBaseDate = getRenewalBaseDate(cloudExpiresAt, cloudStatus);
-  const nextExpiry = addDays(renewalBaseDate, renewDays);
-  const currentExpiryDate = new Date(cloudExpiresAt);
-  const isCurrentExpiryValid = !Number.isNaN(currentExpiryDate.getTime());
-  const isRenewalFromCurrentExpiry =
-    cloudStatus === "active" &&
-    isCurrentExpiryValid &&
-    currentExpiryDate.getTime() > Date.now();
-  const renewalBaseLabel = isRenewalFromCurrentExpiry ? "Current expiry" : "Today";
+  const now = Date.now();
+  const verified = verifiedStore?.storeId === storeId ? verifiedStore : null;
+  const availability = renewalAvailability(verified?.status, verified?.end, verified?.deletion, now);
+  const isRenewalFromCurrentExpiry = availability === "scheduled";
+  const renewalBaseLabel = "Renewal start";
+  const renewalStart = isRenewalFromCurrentExpiry && verified?.end ? formatTime(verified.end) : "Upon payment confirmation";
+  const nextExpiry = verified && (availability === "scheduled" || availability === "payment")
+    ? estimateRenewalEnd(verified.end, renewDays, now) : "";
   const daysUntilExpiry = getCloudDaysLeft(cloudExpiresAt);
   const expiryCountdownLabel =
     daysUntilExpiry === null
       ? null
       : daysUntilExpiry === 0
-        ? "Less than 1 day left"
+        ? "Expired"
         : `${daysUntilExpiry} day${daysUntilExpiry === 1 ? "" : "s"} left`;
 
   const isWaitingForLatestCloudStatus = hasRenewSuccess && isRefreshingCloudStatus;
@@ -570,8 +569,7 @@ useEffect(() => {
           ? "Deleted"
           : "Unknown";
 
-  const canRenewCloud =
-    Boolean(storeId) && (cloudStatus === "active" || cloudStatus === "read_only");
+  const canRenewCloud = Boolean(storeId) && (availability === "scheduled" || availability === "payment");
 
   if (!isPageReady) {
     return (
@@ -701,7 +699,7 @@ useEffect(() => {
                             ? "Your latest cloud expiry has been updated."
                             : isRenewalFromCurrentExpiry
                               ? "Renewal extends this cloud service from the current expiry date."
-                              : "This cloud service has expired or is read-only. Renewal starts from today."}
+                              : "Renewal starts when payment is confirmed."}
                       </div>
                     </div>
                   </div>
@@ -709,7 +707,7 @@ useEffect(() => {
               </div>
 
               <div className="flex flex-col gap-5">
-                <div className="order-2 md:order-1">
+                {canRenewCloud && <div className="order-2 md:order-1">
                   <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">
                     After this renewal
                   </div>
@@ -727,11 +725,7 @@ useEffect(() => {
                           {renewalBaseLabel}
                         </div>
                         <div className="mt-2 text-[15px] font-semibold tracking-tight text-[#0f172a]">
-                          {isWaitingForLatestCloudStatus
-                            ? "Updating..."
-                            : isRenewalFromCurrentExpiry
-                              ? formatTime(cloudExpiresAt)
-                              : formatTime(renewalBaseDate.toISOString())}
+                          {isWaitingForLatestCloudStatus ? "Updating..." : renewalStart}
                         </div>
                       </div>
 
@@ -743,7 +737,7 @@ useEffect(() => {
 
                       <div className="text-center">
                         <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-fuchsia-500">
-                          New expiry
+                          Estimated new expiry
                         </div>
                         <div className="mt-2 text-[15px] font-semibold tracking-tight text-fuchsia-700">
                           {isWaitingForLatestCloudStatus
@@ -762,12 +756,12 @@ useEffect(() => {
                         ? "The latest expiry is being refreshed after this renewal."
                         : isRenewalFromCurrentExpiry
                           ? "Your cloud service will be extended from the current expiry date."
-                          : "Your cloud service will restart from today."}
+                          : "The final expiry is confirmed after payment."}
                     </div>
                   </div>
-                </div>
+                </div>}
 
-                <div className="order-1 md:order-2">
+                {canRenewCloud && <div className="order-1 md:order-2">
                   <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">
                     What stays active
                   </div>
@@ -822,7 +816,7 @@ useEffect(() => {
                       <div>Renewal extends the current cloud service for this customer hub.</div>
                     </div>
                   </div>
-                </div>
+                </div>}
               </div>
 
             {submitError ? (
@@ -851,7 +845,7 @@ useEffect(() => {
             </div>
 
             <div className="space-y-5 px-5 py-5 md:px-6 md:py-6">
-              <div className="grid gap-3">
+              {canRenewCloud && <div className="grid gap-3">
                 {RENEW_OPTIONS.map((option) => {
                   const isSelected = option.id === selectedRenewId;
                   const dailyPrice = (Number(option.priceLabel.replace("$", "")) / option.days).toFixed(2);
@@ -908,15 +902,19 @@ useEffect(() => {
                     </button>
                   );
                 })}
-              </div>
+              </div>}
 
               <div className="text-center text-[12px] font-medium text-slate-500">
-                {hasRenewSuccess
+                {canRenewCloud && (hasRenewSuccess
                   ? "Need more time? You can renew again to extend your cloud service."
-                  : "Keep your customer hub active"}
+                  : "Keep your customer hub active")}
               </div>
 
-              <button
+              {!canRenewCloud && <div role="status" className="text-sm leading-6 text-slate-600">
+                {availability === "unavailable" ? "This cloud store can no longer be renewed." : statusError ? "Unable to verify cloud status." : "Checking cloud status…"}
+                {statusError && <button type="button" className="ml-2 font-semibold underline" onClick={() => setStatusAttempt(n => n + 1)}>Retry</button>}
+              </div>}
+              {canRenewCloud && <button
                 type="button"
                 disabled={isSubmitting || isVerifyingPayment || isRefreshingCloudStatus || !canRenewCloud}
                 onClick={async () => {
@@ -928,6 +926,23 @@ useEffect(() => {
                   try {
                     setIsSubmitting(true);
                     setSubmitError("");
+                    let latest: RenewalStore;
+                    try {
+                      latest = await fetchRenewalStore(storeId);
+                    } catch {
+                      setVerifiedStore(null);
+                      setStatusError(true);
+                      throw new Error("Unable to verify cloud status. Please retry.");
+                    }
+                    const latestAvailability = renewalAvailability(latest.service_status, latest.service_end_at, latest.delete_at, Date.now());
+                    if (latestAvailability !== availability || latest.service_end_at !== verified?.end) {
+                      setVerifiedStore({ storeId, status: latest.service_status, end: latest.service_end_at, deletion: latest.delete_at });
+                      setCloudStatus(latestAvailability === "unavailable" ? "deleted" : latestAvailability === "payment" && latest.service_end_at ? "read_only" : latest.service_status);
+                      setCloudExpiresAt(latest.service_end_at || "");
+                      setSubmitError("Cloud status changed. Review the renewal details before continuing.");
+                      return;
+                    }
+                    if (latestAvailability !== "scheduled" && latestAvailability !== "payment") return;
 
 const response = await fetch("/api/paypal/create-renew-order", {
   method: "POST",
@@ -972,7 +987,7 @@ window.location.href = data.url;
                   </span>
                   <ArrowRight className="h-[15px] w-[15px] text-white/80 transition-transform duration-300 group-hover:translate-x-0.5" />
                 </div>
-              </button>
+              </button>}
 
               <div className="space-y-2 break-words text-center text-[12px] leading-5 text-slate-500">
                 <div>

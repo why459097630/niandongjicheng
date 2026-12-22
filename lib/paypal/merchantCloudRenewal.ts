@@ -8,7 +8,7 @@ function required(name: string) {
   return value;
 }
 
-export async function authorizeMerchantRenewal(token: string, storeId: string, allowExpired = false) {
+export async function authorizeMerchantRenewal(token: string, storeId: string, allowUnavailable = false) {
   if (!token || !storeId) throw new RenewalRequestError(401, "Merchant sign-in required.");
   const cloud = createClient(required("APP_CLOUD_SUPABASE_URL"), required("APP_CLOUD_SUPABASE_SECRET_KEY"), {
     auth: { persistSession: false, autoRefreshToken: false },
@@ -25,7 +25,7 @@ export async function authorizeMerchantRenewal(token: string, storeId: string, a
   if (membership.error || store.error) throw new Error("Unable to verify cloud store.");
   if (!membership.data || !store.data) throw new RenewalRequestError(403, "This store is unavailable to this account.");
   const row = store.data;
-  if (row.service_status === "deleted" || (!allowExpired && row.delete_at && Date.parse(row.delete_at) <= Date.now())) {
+  if (!allowUnavailable && (!["active", "read_only"].includes(row.service_status) || (row.delete_at && Date.parse(row.delete_at) <= Date.now()))) {
     throw new RenewalRequestError(403, "This cloud store can no longer be renewed.");
   }
 
