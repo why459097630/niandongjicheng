@@ -124,23 +124,30 @@ export default function Home() {
             </div>
 
             <h1 className="mb-6 text-[38px] font-extrabold leading-[0.98] tracking-[-0.045em] sm:text-5xl md:mb-8 md:text-7xl md:leading-[0.96]">
-              Your branded customer hub
+              Bookings, chat &amp; updates.
               <br />
-              <span className="text-[28px] text-[#0f172a]/60 sm:text-4xl md:text-6xl">all in one place</span>
+              <span className="text-[28px] text-[#0f172a]/60 sm:text-4xl md:text-6xl">One branded hub for it all.</span>
             </h1>
 
             
             <p className="mb-4 max-w-[600px] text-base leading-[1.8] text-[#475569] md:text-lg md:leading-[1.9]">
-              Give customers one branded place to browse services, book appointments, pay deposits when required, chat, and receive updates. Share it by link or QR code.
+              Showcase products and services, take online bookings and deposits, chat with customers, and send announcements with push notifications.
             </p>
 
-            <div className="mb-8 max-w-[600px] md:mb-10">
+            <div className="mb-6 max-w-[600px]">
+              <div className="text-base font-semibold leading-6 text-[#0f172a]">Scan to open. Add to your home screen. Use it like your own app.</div>
+              <p className="mt-1 text-sm leading-6 text-[#64748b]">
+                Customers can scan your branded QR code to open the hub and add your business icon to their phone or desktop where supported.
+              </p>
+            </div>
+
+            <div className="mb-5 max-w-[600px]">
               <div className="text-xl font-bold tracking-[-0.03em] text-[#0f172a]">$49 / 30 days</div>
               <p className="mt-1 text-sm font-medium leading-6 text-slate-600">
-                Unlimited staff · Unlimited bookings · All core tools included
+                Unlimited staff · Unlimited bookings · All core features included
               </p>
               <p className="mt-1 text-xs leading-5 text-slate-500">
-                No NDJC booking commission. Payment processing fees may apply.
+                No extra NDJC staff fees, booking fees, or booking commissions. Payment processing fees may apply.
               </p>
             </div>
 
@@ -216,11 +223,11 @@ export default function Home() {
               </div>
 
               <h3 className="mt-8 text-3xl font-extrabold tracking-[-0.04em] leading-[1.06] text-[#0f172a]">
-                Your own branded hub
+                Your own app-like customer hub
               </h3>
 
               <p className="mt-4 text-[15px] leading-[1.85] text-[#64748b]">
-                Use your business name and icon. Customers can open your hub on iPhone, Android, or desktop and add it to their home screen or desktop where supported.
+                Share your business name and icon through a link or QR code. Customers can save the hub to their home screen or desktop where supported.
               </p>
 
               <div className="mt-8 flex flex-wrap gap-2">
