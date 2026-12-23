@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, Download, DollarSign, Eye, HelpCircle, Smartphone, Sparkles, Wand2, Zap } from "lucide-react";
 import SiteHeader from "@/components/layout/SiteHeader";
-import ExampleStorePreview from "@/components/showcase/ExampleStorePreview";
+import ExampleStorePreview, { EXAMPLE_STORE_DESCRIPTION } from "@/components/showcase/ExampleStorePreview";
 
 const ACQUISITION_SESSION_KEY = "ndjc_acquisition_session_id";
 
@@ -171,12 +171,14 @@ export default function Home() {
                 </div>
               </div>
 
-
+              <p className="mt-6 max-w-[460px] text-sm leading-6 text-slate-500">
+                {EXAMPLE_STORE_DESCRIPTION}
+              </p>
             </div>
           </div>
 
           <div className="relative flex min-w-0 w-full max-w-[504px] items-center justify-center justify-self-center lg:justify-self-end">
-            <ExampleStorePreview />
+            <ExampleStorePreview showDescription={false} />
           </div>
         </section>
       </div>

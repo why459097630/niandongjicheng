@@ -48,7 +48,9 @@ const EXAMPLE_SCREENS = [
   },
 ] as const;
 
-export default function ExampleStorePreview() {
+export const EXAMPLE_STORE_DESCRIPTION = "Explore a sample customer hub with services, chat, updates, and booking management. Merchants can also enable booking deposits for selected services.";
+
+export default function ExampleStorePreview({ showDescription = true }: { showDescription?: boolean }) {
   const [activePreview, setActivePreview] = useState<(typeof EXAMPLE_SCREENS)[number]["key"]>("store-home");
   const activeScreen = EXAMPLE_SCREENS.find((screen) => screen.key === activePreview) ?? EXAMPLE_SCREENS[0];
 
@@ -61,9 +63,11 @@ export default function ExampleStorePreview() {
         <h2 className="mt-2 text-2xl font-semibold tracking-[-0.04em] text-slate-950">
           Luna Beauty Studio
         </h2>
-        <p className="mt-3 max-w-[420px] text-sm leading-6 text-slate-500">
-          Explore a sample customer hub with services, chat, updates, and booking management. Merchants can also enable booking deposits for selected services.
-        </p>
+        {showDescription && (
+          <p className="mt-3 max-w-[420px] text-sm leading-6 text-slate-500">
+            {EXAMPLE_STORE_DESCRIPTION}
+          </p>
+        )}
       </div>
 
       <div className="mb-3">
