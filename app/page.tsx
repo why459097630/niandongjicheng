@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, Download, DollarSign, Eye, HelpCircle, Smartphone, Sparkles, Wand2, Zap } from "lucide-react";
 import SiteHeader from "@/components/layout/SiteHeader";
-import ExampleStorePreview, { EXAMPLE_STORE_DESCRIPTION } from "@/components/showcase/ExampleStorePreview";
+import ExampleStorePreview from "@/components/showcase/ExampleStorePreview";
 
 const ACQUISITION_SESSION_KEY = "ndjc_acquisition_session_id";
 
@@ -131,14 +131,11 @@ export default function Home() {
 
             
             <p className="mb-4 max-w-[600px] text-base leading-[1.8] text-[#475569] md:text-lg md:leading-[1.9]">
-              Showcase products and services, take online bookings and deposits, chat with customers, and send announcements with push notifications.
+              Showcase services, collect deposits, and manage customer interactions in one place.
             </p>
 
-            <div className="mb-6 max-w-[600px]">
-              <div className="text-base font-semibold leading-6 text-[#0f172a]">Scan to open. Add to your home screen. Use it like your own app.</div>
-              <p className="mt-1 text-sm leading-6 text-[#64748b]">
-                Customers can scan your branded QR code to open the hub and add your business icon to their phone or desktop where supported.
-              </p>
+            <div className="mb-6 max-w-[600px] text-base font-semibold leading-6 text-[#0f172a]">
+              Scan to open. Add to home screen.
             </div>
 
             <div className="mb-5 max-w-[600px]">
@@ -184,9 +181,6 @@ export default function Home() {
                 </div>
               </div>
 
-              <p className="mt-6 max-w-[460px] text-sm leading-6 text-slate-500">
-                {EXAMPLE_STORE_DESCRIPTION}
-              </p>
             </div>
           </div>
 
