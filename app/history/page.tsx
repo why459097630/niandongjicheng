@@ -132,12 +132,8 @@ function getCloudStatusMeta(item: BuildItem) {
   }
 
   if (item.cloudStatus === "active") {
-    const detail = item.cloudExpiresAt
-      ? `Expires ${formatTime(item.cloudExpiresAt)}`
-      : "Cloud active";
-
     return {
-      label: `Cloud active · ${detail}`,
+      label: "Cloud active",
       className: "border-sky-200/80 bg-white/80 text-sky-700 shadow-[0_6px_18px_rgba(14,165,233,0.06)]",
     };
   }
@@ -228,22 +224,6 @@ function getRenewCompensationMeta(item: BuildItem) {
 
 function canDownloadBuild(item: BuildItem) {
   return item.stage === "success" && Boolean(item.downloadUrl) && item.cloudStatus !== "deleted";
-}
-
-function getTemplateDisplayName(moduleName: string) {
-  if (moduleName === "feature-showcase") {
-    return "Showcase Hub";
-  }
-
-  return moduleName;
-}
-
-function getVisualStyleDisplayName(uiPackName: string) {
-  if (uiPackName === "ui-pack-showcase-greenpink") {
-    return "Clean Neutral Style";
-  }
-
-  return uiPackName;
 }
 
 async function requestBuildHistoryPage(offset: number, logOpen: boolean): Promise<BuildListResponse> {
@@ -530,7 +510,6 @@ export default function HistoryPage() {
               const buildCompensationMeta = getBuildCompensationMeta(item);
               const renewCompensationMeta = getRenewCompensationMeta(item);
               const showFailedSupportMessage = item.stage === "failed";
-              const showInlineCompletedTime = item.stage === "success" && item.completedAt;
               const isCloudDeleted = item.cloudStatus === "deleted";
               const canDownload = canDownloadBuild(item);
 
@@ -570,19 +549,11 @@ export default function HistoryPage() {
                             {meta.icon}
                             {meta.label}
                           </div>
-                          <div className="inline-flex max-w-full shrink-0 items-center break-all rounded-full border border-slate-200/80 bg-white/80 px-3 py-1 text-[11px] font-semibold text-slate-600 shadow-[0_6px_18px_rgba(15,23,42,0.04)] md:whitespace-nowrap">
-                            Run ID · {item.runId}
-                          </div>
                         </div>
                       </div>
 
                       <div className="mt-3 overflow-visible md:overflow-x-auto md:overflow-y-hidden">
                         <div className="flex flex-wrap items-center gap-2 md:min-w-max md:flex-nowrap">
-                          {showInlineCompletedTime ? (
-                            <div className="inline-flex shrink-0 items-center rounded-full border border-emerald-200/80 bg-white/80 px-3 py-1 text-[11px] font-semibold text-emerald-600 shadow-[0_6px_18px_rgba(16,185,129,0.06)] whitespace-nowrap">
-                              Completed · {formatTime(item.completedAt!)}
-                            </div>
-                          ) : null}
                           {showFailedSupportMessage ? (
                             <div className="max-w-full shrink-0 rounded-2xl border border-red-200 bg-white/80 px-3 py-1 text-[11px] font-semibold leading-5 text-red-600 shadow-[0_6px_18px_rgba(239,68,68,0.06)] md:rounded-full md:whitespace-nowrap">
                               {FAILED_SUPPORT_MESSAGE}{" "}
@@ -610,34 +581,35 @@ export default function HistoryPage() {
                               {cloudMeta.label}
                             </div>
                           ) : null}
-                          {item.stage === "success" && item.storeId ? (
-                            <div className="inline-flex max-w-full shrink-0 items-center break-all rounded-full border border-sky-200/60 bg-white/70 px-3 py-1 text-[11px] font-semibold text-sky-600/80 shadow-[0_6px_18px_rgba(14,165,233,0.04)] md:whitespace-nowrap">
-                              Store ID · {item.storeId}
-                            </div>
-                          ) : null}
                         </div>
                       </div>
 
-                      <div className="mt-4 grid grid-cols-2 gap-2.5 xl:mt-5 xl:gap-3 xl:grid-cols-4">
-                        <div className="rounded-2xl border border-slate-200/70 bg-white/80 px-3 py-2.5 xl:px-4 xl:py-3">
-                          <div className="text-[10px] uppercase tracking-[0.12em] text-slate-400 xl:text-[11px]">Template</div>
-                          <div className="mt-1.5 break-words text-[13px] font-semibold text-[#0f172a] xl:mt-2 xl:text-sm">{getTemplateDisplayName(item.moduleName)}</div>
+                      {item.stage === "success" && (item.completedAt || (item.cloudStatus !== "deleted" && item.cloudExpiresAt) || item.storeId) ? (
+                        <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:mt-5 xl:gap-3">
+                          {item.completedAt ? (
+                            <div className="min-w-0 rounded-2xl border border-slate-200/70 bg-white/80 px-3 py-2.5 xl:px-4 xl:py-3">
+                              <div className="text-[10px] uppercase tracking-[0.12em] text-slate-400 xl:text-[11px]">Completed</div>
+                              <div className="mt-1.5 break-words text-[13px] font-semibold text-[#0f172a] xl:mt-2 xl:text-sm">{formatTime(item.completedAt)}</div>
+                            </div>
+                          ) : null}
+                          {item.cloudStatus !== "deleted" && item.cloudExpiresAt ? (
+                            <div className="min-w-0 rounded-2xl border border-slate-200/70 bg-white/80 px-3 py-2.5 xl:px-4 xl:py-3">
+                              <div className="text-[10px] uppercase tracking-[0.12em] text-slate-400 xl:text-[11px]">Cloud expires</div>
+                              <div className="mt-1.5 break-words text-[13px] font-semibold text-[#0f172a] xl:mt-2 xl:text-sm">{formatTime(item.cloudExpiresAt)}</div>
+                            </div>
+                          ) : null}
+                          {item.storeId ? (
+                            <div className="min-w-0 rounded-2xl border border-slate-200/70 bg-white/80 px-3 py-2.5 xl:px-4 xl:py-3">
+                              <div className="text-[10px] uppercase tracking-[0.12em] text-slate-400 xl:text-[11px]">Store ID</div>
+                              <div className="mt-1.5 break-all text-[13px] font-semibold text-[#0f172a] xl:mt-2 xl:text-sm">{item.storeId}</div>
+                            </div>
+                          ) : null}
                         </div>
+                      ) : null}
 
-                        <div className="rounded-2xl border border-slate-200/70 bg-white/80 px-3 py-2.5 xl:px-4 xl:py-3">
-                          <div className="text-[10px] uppercase tracking-[0.12em] text-slate-400 xl:text-[11px]">Visual Style</div>
-                          <div className="mt-1.5 break-words text-[13px] font-semibold text-[#0f172a] xl:mt-2 xl:text-sm">{getVisualStyleDisplayName(item.uiPackName)}</div>
-                        </div>
-
-                        <div className="rounded-2xl border border-slate-200/70 bg-white/80 px-3 py-2.5 xl:px-4 xl:py-3">
-                          <div className="text-[10px] uppercase tracking-[0.12em] text-slate-400 xl:text-[11px]">Generation mode</div>
-                          <div className="mt-1.5 break-words text-[13px] font-semibold text-[#0f172a] xl:mt-2 xl:text-sm">{item.mode}</div>
-                        </div>
-
-                        <div className="rounded-2xl border border-slate-200/70 bg-white/80 px-3 py-2.5 xl:px-4 xl:py-3">
-                          <div className="text-[10px] uppercase tracking-[0.12em] text-slate-400 xl:text-[11px]">Created</div>
-                          <div className="mt-1.5 break-words text-[13px] font-semibold text-[#0f172a] xl:mt-2 xl:text-sm">{formatTime(item.createdAt)}</div>
-                        </div>
+                      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 break-all text-[11px] text-slate-500">
+                        <span>Created · {formatTime(item.createdAt)}</span>
+                        <span>Run ID · {item.runId}</span>
                       </div>
 
                       {item.buildCompensationNote || item.renewCompensationNote ? (
