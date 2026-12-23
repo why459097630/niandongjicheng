@@ -542,29 +542,37 @@ export default function HistoryPage() {
                 >
                   <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
                     <div className="min-w-0 flex-1">
-                      <div className="overflow-visible md:overflow-x-auto md:overflow-y-hidden">
-                        <div className="flex flex-wrap items-center gap-2 md:min-w-max md:flex-nowrap">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                           <div className="min-w-0 break-words text-xl font-bold tracking-[-0.03em] text-[#0f172a] md:shrink-0">{item.appName}</div>
                           <div className={`inline-flex shrink-0 items-center gap-2 rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] ${meta.chipClass}`}>
                             {meta.icon}
                             {meta.label}
                           </div>
+                          <span className="break-words text-[11px] text-slate-500">Created · {formatTime(item.createdAt)}</span>
+                          <span className="min-w-0 max-w-full break-all text-[11px] text-slate-500">Run ID · {item.runId}</span>
+                          {cloudMeta ? (
+                            <div className={`inline-flex max-w-full items-center rounded-full border px-3 py-1 text-[11px] font-semibold ${cloudMeta.className}`}>
+                              {cloudMeta.label}
+                            </div>
+                          ) : null}
                         </div>
                       </div>
 
-                      <div className="mt-3 overflow-visible md:overflow-x-auto md:overflow-y-hidden">
-                        <div className="flex flex-wrap items-center gap-2 md:min-w-max md:flex-nowrap">
-                          {showFailedSupportMessage ? (
-                            <div className="max-w-full shrink-0 rounded-2xl border border-red-200 bg-white/80 px-3 py-1 text-[11px] font-semibold leading-5 text-red-600 shadow-[0_6px_18px_rgba(239,68,68,0.06)] md:rounded-full md:whitespace-nowrap">
-                              {FAILED_SUPPORT_MESSAGE}{" "}
-                              <a className="underline underline-offset-4" href="mailto:support@thinkitdoneapp.com">
-                                Email support
-                              </a>{" "}
-                              ·{" "}
-                              <a className="underline underline-offset-4" href="/refund">
-                                Refund Policy
-                              </a>
-                            </div>
+                      {showFailedSupportMessage || buildCompensationMeta || renewCompensationMeta ? (
+                        <div className="mt-3">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {showFailedSupportMessage ? (
+                              <div className="max-w-full shrink-0 rounded-2xl border border-red-200 bg-white/80 px-3 py-1 text-[11px] font-semibold leading-5 text-red-600 shadow-[0_6px_18px_rgba(239,68,68,0.06)] md:rounded-full md:whitespace-nowrap">
+                                {FAILED_SUPPORT_MESSAGE}{" "}
+                                <a className="underline underline-offset-4" href="mailto:support@thinkitdoneapp.com">
+                                  Email support
+                                </a>{" "}
+                                ·{" "}
+                                <a className="underline underline-offset-4" href="/refund">
+                                  Refund Policy
+                                </a>
+                              </div>
                           ) : null}
                           {buildCompensationMeta ? (
                             <div className={`inline-flex shrink-0 items-center rounded-full border px-3 py-1 text-[11px] font-semibold whitespace-nowrap ${buildCompensationMeta.className}`}>
@@ -576,13 +584,9 @@ export default function HistoryPage() {
                               {renewCompensationMeta.label}
                             </div>
                           ) : null}
-                          {cloudMeta ? (
-                            <div className={`inline-flex shrink-0 items-center rounded-full border px-3 py-1 text-[11px] font-semibold whitespace-nowrap ${cloudMeta.className}`}>
-                              {cloudMeta.label}
-                            </div>
-                          ) : null}
                         </div>
                       </div>
+                      ) : null}
 
                       {item.stage === "success" && (item.completedAt || (item.cloudStatus !== "deleted" && item.cloudExpiresAt) || item.storeId) ? (
                         <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:mt-5 xl:gap-3">
@@ -606,11 +610,6 @@ export default function HistoryPage() {
                           ) : null}
                         </div>
                       ) : null}
-
-                      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 break-all text-[11px] text-slate-500">
-                        <span>Created · {formatTime(item.createdAt)}</span>
-                        <span>Run ID · {item.runId}</span>
-                      </div>
 
                       {item.buildCompensationNote || item.renewCompensationNote ? (
                         <div className="mt-3 break-words rounded-2xl border border-slate-200/70 bg-white/80 px-4 py-3 text-sm leading-6 text-slate-600">
