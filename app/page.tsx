@@ -117,7 +117,7 @@ export default function Home() {
       />
 
       <div className="relative">
-        <section className="relative z-10 mx-auto grid max-w-7xl grid-cols-1 items-center gap-10 px-5 pb-14 pt-10 sm:px-6 md:py-16 lg:min-h-[78vh] lg:grid-cols-[minmax(0,1fr)_minmax(0,504px)] lg:gap-12">
+        <section className="relative z-10 mx-auto grid max-w-7xl grid-cols-1 items-center gap-10 px-5 pb-14 pt-10 sm:px-6 md:py-16 lg:items-start lg:min-h-[78vh] lg:grid-cols-[minmax(0,1fr)_minmax(0,504px)] lg:gap-12">
           <div className="max-w-[640px]">
             <div className="mb-4 inline-flex rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-medium tracking-[0.06em] text-[#64748b]">
               Built for local businesses
