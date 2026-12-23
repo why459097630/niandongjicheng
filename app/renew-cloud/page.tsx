@@ -561,6 +561,13 @@ useEffect(() => {
 
   const canRenewCloud = isPageReady && !statusError && Boolean(verified) && Boolean(storeId) && (availability === "scheduled" || availability === "payment");
   const showRenewOptions = !isPageReady || (Boolean(storeId) && availability !== "unavailable");
+  const cachedExpiryMs = cloudExpiresAt ? Date.parse(cloudExpiresAt) : NaN;
+  const hasCachedPreview = !verified && (cloudStatus === "active" || cloudStatus === "read_only") && Number.isFinite(cachedExpiryMs);
+  const previewStart = canRenewCloud ? renewalStart : hasCachedPreview
+    ? cachedExpiryMs > now ? formatTime(cloudExpiresAt) : "Upon payment confirmation"
+    : "Pending verification";
+  const previewExpiry = canRenewCloud ? nextExpiry : hasCachedPreview
+    ? estimateRenewalEnd(cloudExpiresAt, renewDays, now) : "";
 
   return (
     <main className="relative min-h-screen bg-[#f8fafc] text-[#0f172a]">
@@ -683,7 +690,7 @@ useEffect(() => {
               </div>
 
               <div className="flex flex-col gap-5">
-                {canRenewCloud && <div className="order-2 md:order-1">
+                {showRenewOptions && <div className="order-2 md:order-1">
                   <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">
                     After this renewal
                   </div>
@@ -701,7 +708,7 @@ useEffect(() => {
                           {renewalBaseLabel}
                         </div>
                         <div className="mt-2 text-[15px] font-semibold tracking-tight text-[#0f172a]">
-                          {isWaitingForLatestCloudStatus ? "Updating..." : renewalStart}
+                          {isWaitingForLatestCloudStatus ? "Updating..." : previewStart}
                         </div>
                       </div>
 
@@ -718,9 +725,9 @@ useEffect(() => {
                         <div className="mt-2 text-[15px] font-semibold tracking-tight text-fuchsia-700">
                           {isWaitingForLatestCloudStatus
                             ? "Updating..."
-                            : nextExpiry
-                              ? formatTime(nextExpiry)
-                              : "Pending calculation"}
+                            : previewExpiry
+                              ? formatTime(previewExpiry)
+                              : "Pending verification"}
                         </div>
                       </div>
                     </div>
@@ -730,14 +737,16 @@ useEffect(() => {
                     <div className="relative z-10 mt-3 text-[13px] leading-6 text-slate-500">
                       {isWaitingForLatestCloudStatus
                         ? "The latest expiry is being refreshed after this renewal."
-                        : isRenewalFromCurrentExpiry
-                          ? "Your cloud service will be extended from the current expiry date."
-                          : "The final expiry is confirmed after payment."}
+                        : !canRenewCloud
+                          ? "Preview only. Cloud status must be verified before payment."
+                          : isRenewalFromCurrentExpiry
+                            ? "Your cloud service will be extended from the current expiry date."
+                            : "The final expiry is confirmed after payment."}
                     </div>
                   </div>
                 </div>}
 
-                {canRenewCloud && <div className="order-1 md:order-2">
+                {showRenewOptions && <div className="order-1 md:order-2">
                   <div className="mb-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">
                     What stays active
                   </div>
