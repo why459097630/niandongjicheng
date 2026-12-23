@@ -124,14 +124,14 @@ export default function Home() {
             </div>
 
             <h1 className="mb-6 text-[38px] font-extrabold leading-[0.98] tracking-[-0.045em] sm:text-5xl md:mb-8 md:text-7xl md:leading-[0.96]">
-              Create a branded customer hub
+              Your branded customer hub
               <br />
-              <span className="text-[28px] text-[#0f172a]/60 sm:text-4xl md:text-6xl">for your local business — ready to share</span>
+              <span className="text-[28px] text-[#0f172a]/60 sm:text-4xl md:text-6xl">all in one place</span>
             </h1>
 
             
             <p className="mb-8 max-w-[600px] text-base leading-[1.8] text-[#475569] md:mb-10 md:text-lg md:leading-[1.9]">
-              A mobile-friendly customer hub that opens from a link or QR code, no app store required. Customers can browse, book, chat, and receive updates — all in one branded hub for your local business.
+              Give customers one branded place to browse services, book appointments, pay deposits when required, chat, and receive updates. Share it by link or QR code.
             </p>
 
             <div className="max-w-[560px]">
@@ -189,10 +189,10 @@ export default function Home() {
             Customer hub system
           </div>
           <h2 className="text-[34px] font-extrabold leading-[1.06] tracking-[-0.045em] text-[#0f172a] sm:text-4xl md:text-[54px] md:leading-[1.04]">
-            Everything customers need in one branded place
+            Three reasons to choose your customer hub
           </h2>
           <p className="mx-auto mt-5 max-w-2xl text-base leading-[1.8] text-[#64748b] md:mt-6 md:text-[17px] md:leading-[1.9]">
-            Give customers one branded place to browse services, book appointments, pay deposits when required, ask questions, and receive updates — all under your own name and icon.
+            Bring your customer tools together under your own brand, with simple pricing for your local business.
           </p>
         </div>
 
@@ -210,11 +210,11 @@ export default function Home() {
               </div>
 
               <h3 className="mt-8 text-3xl font-extrabold tracking-[-0.04em] leading-[1.06] text-[#0f172a]">
-                Build your branded entry
+                Your own branded hub
               </h3>
 
               <p className="mt-4 text-[15px] leading-[1.85] text-[#64748b]">
-                Give customers a recognizable entry that carries your business name, icon, and identity.
+                Use your business name and icon. Customers can open your hub on iPhone, Android, or desktop and add it to their home screen or desktop where supported.
               </p>
 
               <div className="mt-8 flex flex-wrap gap-2">
@@ -244,11 +244,11 @@ export default function Home() {
               </div>
 
               <h3 className="mt-8 text-3xl font-extrabold tracking-[-0.04em] leading-[1.06] text-[#0f172a]">
-                Manage customer actions in one place
+                All your customer tools together
               </h3>
 
               <p className="mt-4 text-[15px] leading-[1.85] text-[#64748b]">
-                Customers browse services, book appointments, pay required deposits, chat, and receive updates. Manage bookings, deposits, conversations, and announcements from the built-in admin area.
+                Manage bookings, deposits, customer conversations, products, services, and announcements in one admin area. Switch less and keep customer work in one place.
               </p>
 
               <div className="mt-8 flex flex-wrap gap-2">
@@ -276,27 +276,27 @@ export default function Home() {
             <div className="relative z-10">
               <div className="flex items-start justify-between gap-4">
                 <div className="inline-flex rounded-full border border-fuchsia-100 bg-white/82 px-4 py-2 text-xs font-semibold uppercase tracking-[0.14em] text-fuchsia-500 shadow-[0_10px_26px_rgba(217,70,239,0.08)]">
-                  Retention
+                  Simple pricing
                 </div>
               </div>
 
               <h3 className="mt-7 text-[24px] font-extrabold leading-[1.08] tracking-[-0.04em] text-[#0f172a] md:mt-8 md:text-3xl md:leading-[1.06]">
-                Keep customers engaged
+                One price for your core tools
               </h3>
 
               <p className="mt-4 text-[15px] leading-[1.85] text-[#64748b]">
-                Share announcements, send reminders, and keep your business visible after the first visit.
+                Pay $49 for 30 days of cloud service. Your plan includes unlimited staff and bookings, plus the core customer hub features.
               </p>
 
               <div className="mt-8 flex flex-wrap gap-2">
                 <span className="rounded-full border border-fuchsia-100 bg-white/82 px-3 py-1.5 text-xs font-semibold text-fuchsia-500">
-                  Updates
+                  Unlimited staff
                 </span>
                 <span className="rounded-full border border-fuchsia-100 bg-white/82 px-3 py-1.5 text-xs font-semibold text-fuchsia-500">
-                  Promotions
+                  Unlimited bookings
                 </span>
                 <span className="rounded-full border border-fuchsia-100 bg-white/82 px-3 py-1.5 text-xs font-semibold text-fuchsia-500">
-                  Repeat visits
+                  Core tools included
                 </span>
               </div>
             </div>
@@ -307,164 +307,31 @@ export default function Home() {
       <section className="mx-auto max-w-6xl px-5 py-14 sm:px-6 md:py-16">
         <div className="mx-auto max-w-3xl text-center">
           <div className="mb-3 text-sm font-semibold tracking-[0.14em] text-indigo-400">
-            Customer hub advantage
+            Simple pricing
           </div>
           <h2 className="text-3xl font-extrabold tracking-[-0.04em] leading-[1.08] text-[#0f172a] md:text-4xl">
-            Built for easier local business promotion
+            One price. No per-staff fees.
           </h2>
           <p className="mx-auto mt-5 max-w-2xl text-[17px] leading-[1.9] text-[#64748b]">
-            Regular websites are easy to open, but customers often leave. Native apps feel complete, but downloads create friction. Your customer hub combines both advantages: easy to open, easy to save, and easier to bring customers back.
+            $49 for 30 days of cloud service. Unlimited staff and bookings, with the core tools included.
           </p>
         </div>
 
-        <div className="mt-8 overflow-hidden rounded-[24px] border border-white/50 bg-white/62 shadow-[0_20px_62px_rgba(15,23,42,0.07)] backdrop-blur-xl md:mt-10 md:rounded-[32px]">
-          <div className="overflow-x-auto">
-            <table className="min-w-[760px] w-full border-collapse text-left">
-              <thead>
-                <tr className="border-b border-slate-200/80">
-                  <th className="w-[42%] px-5 py-4 text-[13px] font-extrabold tracking-[-0.01em] text-[#0f172a]">
-                    Promotion Advantage
-                  </th>
-                  <th className="px-5 py-4 text-center text-[13px] font-extrabold tracking-[-0.01em] text-[#0f172a]">
-                    Regular Web
-                  </th>
-                  <th className="px-5 py-4 text-center text-[13px] font-extrabold tracking-[-0.01em] text-[#0f172a]">
-                    Native App
-                  </th>
-                  <th className="px-5 py-4 text-center text-[13px] font-extrabold tracking-[-0.01em] text-[#0f172a]">
-                    Customer Hub
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr className="border-b border-slate-100/90">
-                  <td className="px-5 py-4 text-[14px] font-bold tracking-[-0.015em] text-[#0f172a]">
-                    Instant link access
-                  </td>
-                  <td className="px-5 py-4 text-center">
-                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-emerald-500 text-[13px] font-black leading-none text-white">
-                      ✓
-                    </span>
-                  </td>
-                  <td className="px-5 py-4 text-center">
-                    <span className="text-[25px] font-black leading-none text-rose-500">
-                      ×
-                    </span>
-                  </td>
-                  <td className="px-5 py-4 text-center">
-                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-emerald-500 text-[13px] font-black leading-none text-white">
-                      ✓
-                    </span>
-                  </td>
-                </tr>
-
-                <tr className="border-b border-slate-100/90">
-                  <td className="px-5 py-4 text-[14px] font-bold tracking-[-0.015em] text-[#0f172a]">
-                    No download friction
-                  </td>
-                  <td className="px-5 py-4 text-center">
-                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-emerald-500 text-[13px] font-black leading-none text-white">
-                      ✓
-                    </span>
-                  </td>
-                  <td className="px-5 py-4 text-center">
-                    <span className="text-[25px] font-black leading-none text-rose-500">
-                      ×
-                    </span>
-                  </td>
-                  <td className="px-5 py-4 text-center">
-                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-emerald-500 text-[13px] font-black leading-none text-white">
-                      ✓
-                    </span>
-                  </td>
-                </tr>
-
-                <tr className="border-b border-slate-100/90">
-                  <td className="px-5 py-4 text-[14px] font-bold tracking-[-0.015em] text-[#0f172a]">
-                    App-like home screen entry
-                  </td>
-                  <td className="px-5 py-4 text-center">
-                    <span className="text-[25px] font-black leading-none text-rose-500">
-                      ×
-                    </span>
-                  </td>
-                  <td className="px-5 py-4 text-center">
-                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-emerald-500 text-[13px] font-black leading-none text-white">
-                      ✓
-                    </span>
-                  </td>
-                  <td className="px-5 py-4 text-center">
-                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-emerald-500 text-[13px] font-black leading-none text-white">
-                      ✓
-                    </span>
-                  </td>
-                </tr>
-
-                <tr className="border-b border-slate-100/90">
-                  <td className="px-5 py-4 text-[14px] font-bold tracking-[-0.015em] text-[#0f172a]">
-                    Easier customer return
-                  </td>
-                  <td className="px-5 py-4 text-center">
-                    <span className="text-[25px] font-black leading-none text-rose-500">
-                      ×
-                    </span>
-                  </td>
-                  <td className="px-5 py-4 text-center">
-                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-emerald-500 text-[13px] font-black leading-none text-white">
-                      ✓
-                    </span>
-                  </td>
-                  <td className="px-5 py-4 text-center">
-                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-emerald-500 text-[13px] font-black leading-none text-white">
-                      ✓
-                    </span>
-                  </td>
-                </tr>
-
-                <tr className="border-b border-slate-100/90">
-                  <td className="px-5 py-4 text-[14px] font-bold tracking-[-0.015em] text-[#0f172a]">
-                    Push updates to customers
-                  </td>
-                  <td className="px-5 py-4 text-center">
-                    <span className="text-[25px] font-black leading-none text-rose-500">
-                      ×
-                    </span>
-                  </td>
-                  <td className="px-5 py-4 text-center">
-                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-emerald-500 text-[13px] font-black leading-none text-white">
-                      ✓
-                    </span>
-                  </td>
-                  <td className="px-5 py-4 text-center">
-                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-emerald-500 text-[13px] font-black leading-none text-white">
-                      ✓
-                    </span>
-                  </td>
-                </tr>
-
-                <tr>
-                  <td className="px-5 py-4 text-[14px] font-bold tracking-[-0.015em] text-[#0f172a]">
-                    Lower-cost app-like experience
-                  </td>
-                  <td className="px-5 py-4 text-center">
-                    <span className="text-[25px] font-black leading-none text-rose-500">
-                      ×
-                    </span>
-                  </td>
-                  <td className="px-5 py-4 text-center">
-                    <span className="text-[25px] font-black leading-none text-rose-500">
-                      ×
-                    </span>
-                  </td>
-                  <td className="px-5 py-4 text-center">
-                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-emerald-500 text-[13px] font-black leading-none text-white">
-                      ✓
-                    </span>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+        <div className="mt-8 rounded-[24px] border border-white/50 bg-white/62 p-6 shadow-[0_20px_62px_rgba(15,23,42,0.07)] backdrop-blur-xl md:mt-10 md:rounded-[32px] md:p-8">
+          <div className="grid gap-3 sm:grid-cols-3">
+            {[
+              "Unlimited staff",
+              "Unlimited bookings",
+              "No NDJC booking commission",
+            ].map((benefit) => (
+              <div key={benefit} className="rounded-[20px] border border-sky-100 bg-white/80 px-4 py-3 text-center text-sm font-semibold text-[#0f172a]">
+                {benefit}
+              </div>
+            ))}
           </div>
+          <p className="mt-4 text-center text-xs leading-6 text-[#64748b]">
+            Payment processing fees may apply when collecting deposits. Renew manually for 30, 90, or 180 days.
+          </p>
         </div>
       </section>
 
