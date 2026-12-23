@@ -1030,7 +1030,7 @@ export default function BuilderPage() {
             </div>
           </div>
 
-          <div className="hidden lg:flex lg:items-start">
+          <div className="hidden w-full max-w-[560px] border-l border-slate-100 pl-14 lg:flex lg:items-start">
             <ExampleStorePreview />
           </div>
         </div>
