@@ -100,7 +100,7 @@ function getStageMeta(stage: FinalBuildItem["stage"]) {
       label: "Completed",
       icon: <CheckCircle2 className="h-4 w-4 text-emerald-500" />,
       chipClass: "bg-emerald-100 text-emerald-700",
-      cardClass: "border-emerald-200/80 bg-white/85",
+      cardClass: "border-sky-100/80",
     };
   }
 
@@ -108,7 +108,7 @@ function getStageMeta(stage: FinalBuildItem["stage"]) {
     label: "Failed",
     icon: <TriangleAlert className="h-4 w-4 text-red-500" />,
     chipClass: "bg-red-100 text-red-500",
-    cardClass: "border-red-200/80 bg-red-50/30",
+    cardClass: "border-red-200/80",
   };
 }
 
@@ -534,9 +534,11 @@ export default function HistoryPage() {
               return (
                 <div
                   key={item.runId}
-                  className={`mx-auto w-full max-w-7xl rounded-[24px] border p-4 shadow-[0_6px_20px_rgba(15,23,42,0.045)] transition-shadow hover:shadow-[0_10px_26px_rgba(15,23,42,0.07)] md:rounded-[28px] md:p-6 ${meta.cardClass}`}
+                  className={`relative isolate mx-auto w-full max-w-7xl overflow-hidden rounded-[24px] border bg-[linear-gradient(180deg,rgba(255,255,255,0.96)_0%,rgba(240,249,255,0.90)_100%)] p-4 shadow-[0_12px_36px_rgba(14,165,233,0.08)] transition-shadow hover:shadow-[0_18px_44px_rgba(14,165,233,0.12)] md:rounded-[28px] md:p-6 ${meta.cardClass}`}
                 >
-                  <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+                  <div aria-hidden="true" className="pointer-events-none absolute -right-16 -top-16 h-44 w-44 rounded-full bg-sky-100/70 blur-3xl" />
+                  <div aria-hidden="true" className="pointer-events-none absolute -bottom-20 left-8 h-48 w-48 rounded-full bg-cyan-100/50 blur-3xl" />
+                  <div className="relative z-10 flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
                     <div className="min-w-0 flex-1">
                       <div>
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
