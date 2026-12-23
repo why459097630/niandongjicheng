@@ -622,7 +622,7 @@ export default function HistoryPage() {
                       ) : null}
                     </div>
 
-                    <div className="flex w-full flex-wrap gap-3 lg:w-[164px] lg:shrink-0 lg:justify-end">
+                    <div className="flex w-full flex-wrap gap-3 lg:w-[164px] lg:shrink-0 lg:self-center lg:justify-end">
 
 
 {item.stage === "success" ? (
