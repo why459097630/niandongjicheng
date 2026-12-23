@@ -559,22 +559,8 @@ useEffect(() => {
           ? "Deleted"
           : "Unknown";
 
-  const canRenewCloud = Boolean(storeId) && (availability === "scheduled" || availability === "payment");
-
-  if (!isPageReady) {
-    return (
-      <main className="relative min-h-screen bg-[#f8fafc] text-[#0f172a]">
-      <div className="fixed inset-0 -z-10 bg-[linear-gradient(135deg,#ffffff_0%,#f1f5f9_48%,#d7dde8_100%),radial-gradient(circle_at_top,rgba(99,102,241,0.18),transparent_38%)]" />
-      <SiteHeader compact={isHeaderCompact} navItems={[]} nextPath="/" />
-        <section className="relative z-10 mx-auto max-w-5xl px-4 pb-16 pt-10 sm:px-6 md:pb-20 md:pt-16">
-          <div className="text-left sm:text-center">
-            <h1 className="text-[34px] font-extrabold leading-[1.04] tracking-[-0.05em] sm:text-5xl md:text-6xl">Renew cloud service</h1>
-            <p className="mt-4 text-sm leading-7 text-[#64748b] md:text-base">Loading renewal details...</p>
-          </div>
-        </section>
-      </main>
-    );
-  }
+  const canRenewCloud = isPageReady && !statusError && Boolean(verified) && Boolean(storeId) && (availability === "scheduled" || availability === "payment");
+  const showRenewOptions = !isPageReady || (Boolean(storeId) && availability !== "unavailable");
 
   return (
     <main className="relative min-h-screen bg-[#f8fafc] text-[#0f172a]">
@@ -622,7 +608,7 @@ useEffect(() => {
                         Customer hub
                       </div>
                       <div className="mt-2 break-words text-[24px] font-bold leading-[1.08] tracking-[-0.04em] text-[#0f172a] md:text-[28px] md:leading-none">
-                        {appName}
+                        {appName || (isPageReady ? "—" : "Loading…")}
                       </div>
                     </div>
                   </div>
@@ -632,7 +618,7 @@ useEffect(() => {
                       Store ID
                     </div>
                     <div className="mt-1 break-all text-sm font-semibold text-sky-700">
-                      {storeId}
+                      {storeId || (isPageReady ? "—" : "Loading…")}
                     </div>
                     <div className="mt-2 text-[13px] leading-6 text-slate-500">
                       This renewal applies only to this customer hub.
@@ -835,7 +821,7 @@ useEffect(() => {
             </div>
 
             <div className="space-y-5 px-5 py-5 md:px-6 md:py-6">
-              {canRenewCloud && <div className="grid gap-3">
+              {showRenewOptions && <div className="grid gap-3">
                 {RENEW_OPTIONS.map((option) => {
                   const isSelected = option.id === selectedRenewId;
                   const dailyPrice = (Number(option.priceLabel.replace("$", "")) / option.days).toFixed(2);
@@ -901,10 +887,10 @@ useEffect(() => {
               </div>
 
               {!canRenewCloud && <div role="status" className="text-sm leading-6 text-slate-600">
-                {availability === "unavailable" ? "This cloud store can no longer be renewed." : !storeId ? "Select a customer hub from History to renew." : statusError || verified ? "Unable to verify cloud status." : "Checking cloud status…"}
+                {!isPageReady ? "Checking cloud status…" : availability === "unavailable" ? "This cloud store can no longer be renewed." : !storeId ? "Select a customer hub from History to renew." : statusError || verified ? "Unable to verify cloud status." : "Checking cloud status…"}
                 {(statusError || (verified && availability === "unknown")) && <button type="button" className="ml-2 font-semibold underline" onClick={() => setStatusAttempt(n => n + 1)}>Retry</button>}
               </div>}
-              {canRenewCloud && <button
+              {showRenewOptions && <button
                 type="button"
                 disabled={isSubmitting || isVerifyingPayment || isRefreshingCloudStatus || !canRenewCloud}
                 onClick={async () => {
@@ -964,7 +950,7 @@ window.location.href = data.url;
                 <div className="relative flex items-center justify-center gap-2">
                   <span className="text-[15px]">
                     {!canRenewCloud
-                      ? "Cloud not renewable"
+                      ? statusError || verified ? "Verification required" : "Checking cloud status…"
                       : isVerifyingPayment
                         ? "Verifying payment..."
                         : isRefreshingCloudStatus
