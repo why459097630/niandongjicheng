@@ -130,9 +130,19 @@ export default function Home() {
             </h1>
 
             
-            <p className="mb-8 max-w-[600px] text-base leading-[1.8] text-[#475569] md:mb-10 md:text-lg md:leading-[1.9]">
+            <p className="mb-4 max-w-[600px] text-base leading-[1.8] text-[#475569] md:text-lg md:leading-[1.9]">
               Give customers one branded place to browse services, book appointments, pay deposits when required, chat, and receive updates. Share it by link or QR code.
             </p>
+
+            <div className="mb-8 max-w-[600px] md:mb-10">
+              <div className="text-xl font-bold tracking-[-0.03em] text-[#0f172a]">$49 / 30 days</div>
+              <p className="mt-1 text-sm font-medium leading-6 text-slate-600">
+                Unlimited staff · Unlimited bookings · All core tools included
+              </p>
+              <p className="mt-1 text-xs leading-5 text-slate-500">
+                No NDJC booking commission. Payment processing fees may apply.
+              </p>
+            </div>
 
             <div className="max-w-[560px]">
               <div className="inline-flex items-center gap-2 rounded-full border border-fuchsia-300 bg-gradient-to-r from-fuchsia-50 to-pink-50 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.24em] text-fuchsia-600 shadow-[0_6px_16px_rgba(217,70,239,0.15)]">
@@ -301,37 +311,6 @@ export default function Home() {
               </div>
             </div>
           </div>
-        </div>
-      </section>
-
-      <section className="mx-auto max-w-6xl px-5 py-14 sm:px-6 md:py-16">
-        <div className="mx-auto max-w-3xl text-center">
-          <div className="mb-3 text-sm font-semibold tracking-[0.14em] text-indigo-400">
-            Simple pricing
-          </div>
-          <h2 className="text-3xl font-extrabold tracking-[-0.04em] leading-[1.08] text-[#0f172a] md:text-4xl">
-            One price. No per-staff fees.
-          </h2>
-          <p className="mx-auto mt-5 max-w-2xl text-[17px] leading-[1.9] text-[#64748b]">
-            $49 for 30 days of cloud service. Unlimited staff and bookings, with the core tools included.
-          </p>
-        </div>
-
-        <div className="mt-8 rounded-[24px] border border-white/50 bg-white/62 p-6 shadow-[0_20px_62px_rgba(15,23,42,0.07)] backdrop-blur-xl md:mt-10 md:rounded-[32px] md:p-8">
-          <div className="grid gap-3 sm:grid-cols-3">
-            {[
-              "Unlimited staff",
-              "Unlimited bookings",
-              "No NDJC booking commission",
-            ].map((benefit) => (
-              <div key={benefit} className="rounded-[20px] border border-sky-100 bg-white/80 px-4 py-3 text-center text-sm font-semibold text-[#0f172a]">
-                {benefit}
-              </div>
-            ))}
-          </div>
-          <p className="mt-4 text-center text-xs leading-6 text-[#64748b]">
-            Payment processing fees may apply when collecting deposits. Renew manually for 30, 90, or 180 days.
-          </p>
         </div>
       </section>
 
