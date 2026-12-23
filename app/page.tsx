@@ -2,11 +2,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, Download, DollarSign, Eye, HelpCircle, Smartphone, Sparkles, Wand2, Zap } from "lucide-react";
 import SiteHeader from "@/components/layout/SiteHeader";
+import ExampleStorePreview from "@/components/showcase/ExampleStorePreview";
 
 const ACQUISITION_SESSION_KEY = "ndjc_acquisition_session_id";
 
 export default function Home() {
-  const previewScreens = ["home", "services", "chat", "announcement"] as const;
   const navItems = [
     { id: "features", label: "Customer Hub" },
     { id: "how-it-works", label: "How it works" },
@@ -14,7 +14,6 @@ export default function Home() {
     { id: "trust", label: "Trust" },
   ] as const;
 
-  const [activePreview, setActivePreview] = useState<(typeof previewScreens)[number]>("home");
   const [isHeaderCompact, setIsHeaderCompact] = useState(false);
   const [activeSection, setActiveSection] = useState<(typeof navItems)[number]["id"] | null>(null);
   
@@ -50,17 +49,6 @@ export default function Home() {
     } catch (error) {
       console.error("NDJC home: failed to track acquisition", error);
     }
-  }, []);
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setActivePreview((current) => {
-        const currentIndex = previewScreens.indexOf(current);
-        return previewScreens[(currentIndex + 1) % previewScreens.length];
-      });
-    }, 2600);
-
-    return () => window.clearInterval(timer);
   }, []);
 
   useEffect(() => {
@@ -129,7 +117,7 @@ export default function Home() {
       />
 
       <div className="relative">
-        <section className="relative z-10 mx-auto grid max-w-7xl items-center gap-10 px-5 pb-14 pt-10 sm:px-6 md:min-h-[78vh] md:grid-cols-[minmax(0,640px)_1fr] md:gap-12 md:py-16">
+        <section className="relative z-10 mx-auto grid max-w-7xl grid-cols-1 items-center gap-10 px-5 pb-14 pt-10 sm:px-6 md:py-16 lg:min-h-[78vh] lg:grid-cols-[minmax(0,1.4fr)_minmax(0,0.9fr)] lg:gap-12">
           <div className="max-w-[640px]">
             <div className="mb-4 inline-flex rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-medium tracking-[0.06em] text-[#64748b]">
               Built for local businesses
@@ -187,84 +175,8 @@ export default function Home() {
             </div>
           </div>
 
-          <div className="relative hidden md:flex items-center justify-center">
-            <div className="relative h-[520px] w-full max-w-[470px]">
-              <div className="pointer-events-none absolute inset-0 rounded-[56px] bg-[radial-gradient(circle_at_50%_35%,rgba(236,72,153,0.16),rgba(168,85,247,0.10),transparent_68%)] blur-3xl" />
-
-              <div className="absolute left-6 top-8 w-[220px] rounded-[30px] border border-white/60 bg-white/80 p-4 shadow-[0_18px_40px_rgba(15,23,42,0.10)] backdrop-blur-xl transition-all duration-700">
-                <div className="mb-3 flex items-center justify-between">
-                  <div>
-                    <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-fuchsia-500">Home</div>
-                    <div className="mt-1 text-sm font-semibold text-[#0f172a]">Store preview</div>
-                  </div>
-                  <div className="rounded-full bg-fuchsia-100 px-2 py-1 text-[10px] font-medium text-fuchsia-600">Live</div>
-                </div>
-                <div className="space-y-3">
-                  <div className="h-24 rounded-[22px] bg-[linear-gradient(135deg,rgba(236,72,153,0.20),rgba(168,85,247,0.14))]" />
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="h-20 rounded-[18px] bg-slate-100" />
-                    <div className="h-20 rounded-[18px] bg-slate-100" />
-                  </div>
-                  <div className="h-12 rounded-[18px] bg-slate-100" />
-                </div>
-              </div>
-
-              <div className="absolute right-4 top-16 w-[240px] rounded-[30px] border border-white/60 bg-white/82 p-4 shadow-[0_18px_42px_rgba(15,23,42,0.12)] backdrop-blur-xl transition-all duration-700">
-                <div className="mb-3 flex items-center justify-between">
-                  <div>
-                    <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-indigo-500">Services</div>
-                    <div className="mt-1 text-sm font-semibold text-[#0f172a]">Product list</div>
-                  </div>
-                  <div className="rounded-full bg-indigo-100 px-2 py-1 text-[10px] font-medium text-indigo-600">Demo</div>
-                </div>
-                <div className="space-y-3">
-                  <div className="flex items-center gap-3 rounded-[20px] bg-slate-100 p-3">
-                    <div className="h-12 w-12 rounded-[16px] bg-[linear-gradient(135deg,rgba(99,102,241,0.35),rgba(168,85,247,0.28))]" />
-                    <div className="flex-1 space-y-2">
-                      <div className="h-3 w-24 rounded-full bg-slate-200" />
-                      <div className="h-3 w-16 rounded-full bg-slate-200" />
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-3 rounded-[20px] bg-slate-100 p-3">
-                    <div className="h-12 w-12 rounded-[16px] bg-[linear-gradient(135deg,rgba(236,72,153,0.28),rgba(249,115,22,0.24))]" />
-                    <div className="flex-1 space-y-2">
-                      <div className="h-3 w-24 rounded-full bg-slate-200" />
-                      <div className="h-3 w-20 rounded-full bg-slate-200" />
-                    </div>
-                  </div>
-                  <div className="h-10 rounded-[18px] bg-slate-100" />
-                </div>
-              </div>
-
-              <div className="absolute bottom-14 left-12 w-[210px] rounded-[28px] border border-white/60 bg-white/84 p-4 shadow-[0_18px_38px_rgba(15,23,42,0.10)] backdrop-blur-xl transition-all duration-700">
-                <div className="mb-3 flex items-center justify-between">
-                  <div>
-                    <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-emerald-500">Chat</div>
-                    <div className="mt-1 text-sm font-semibold text-[#0f172a]">Customer messages</div>
-                  </div>
-                </div>
-                <div className="space-y-3">
-                  <div className="ml-auto h-10 w-[72%] rounded-[18px] rounded-br-md bg-[linear-gradient(135deg,rgba(236,72,153,0.85),rgba(168,85,247,0.82))]" />
-                  <div className="h-10 w-[78%] rounded-[18px] rounded-bl-md bg-slate-100" />
-                  <div className="ml-auto h-10 w-[60%] rounded-[18px] rounded-br-md bg-[linear-gradient(135deg,rgba(99,102,241,0.78),rgba(168,85,247,0.72))]" />
-                </div>
-              </div>
-
-              <div className="absolute bottom-6 right-10 w-[230px] rounded-[28px] border border-white/60 bg-white/86 p-4 shadow-[0_18px_40px_rgba(15,23,42,0.12)] backdrop-blur-xl transition-all duration-700">
-                <div className="mb-3 flex items-center justify-between">
-                  <div>
-                    <div className="text-[10px] font-semibold uppercase tracking-[0.18em] text-amber-500">Updates</div>
-                    <div className="mt-1 text-sm font-semibold text-[#0f172a]">Announcement card</div>
-                  </div>
-                  <div className="rounded-full bg-amber-100 px-2 py-1 text-[10px] font-medium text-amber-600">Push</div>
-                </div>
-                <div className="space-y-3">
-                  <div className="h-24 rounded-[20px] bg-[linear-gradient(135deg,rgba(251,191,36,0.24),rgba(249,115,22,0.18))]" />
-                  <div className="h-3 w-[88%] rounded-full bg-slate-200" />
-                  <div className="h-3 w-[70%] rounded-full bg-slate-200" />
-                </div>
-              </div>
-            </div>
+          <div className="relative flex min-w-0 items-center justify-center lg:justify-end">
+            <ExampleStorePreview variant="home" />
           </div>
         </section>
       </div>
