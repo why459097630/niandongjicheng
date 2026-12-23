@@ -534,7 +534,7 @@ export default function HistoryPage() {
               return (
                 <div
                   key={item.runId}
-                  className={`relative isolate mx-auto w-full max-w-7xl overflow-hidden rounded-[24px] border bg-[linear-gradient(180deg,rgba(255,255,255,0.96)_0%,rgba(240,249,255,0.90)_100%)] p-4 shadow-[0_12px_36px_rgba(14,165,233,0.08)] transition-shadow hover:shadow-[0_18px_44px_rgba(14,165,233,0.12)] md:rounded-[28px] md:p-6 ${meta.cardClass}`}
+                  className={`relative isolate mx-auto w-full max-w-7xl overflow-hidden rounded-[24px] border bg-[linear-gradient(180deg,rgba(255,255,255,0.96)_0%,rgba(240,249,255,0.90)_100%)] p-4 transition-[translate,box-shadow] hover:-translate-y-0.5 hover:shadow-[0_18px_44px_rgba(14,165,233,0.12)] motion-reduce:transition-none motion-reduce:hover:translate-y-0 md:rounded-[28px] md:p-6 ${meta.cardClass}`}
                 >
                   <div aria-hidden="true" className="pointer-events-none absolute -right-16 -top-16 h-44 w-44 rounded-full bg-sky-100/70 blur-3xl" />
                   <div aria-hidden="true" className="pointer-events-none absolute -bottom-20 left-8 h-48 w-48 rounded-full bg-cyan-100/50 blur-3xl" />
