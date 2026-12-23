@@ -1088,7 +1088,7 @@ export default function BuilderPage() {
                   Luna Beauty Studio
                 </h2>
                 <p className="mt-3 max-w-[420px] text-sm leading-6 text-slate-500">
-                  A sample customer hub showing services, chat, updates, and booking management.
+                  Explore a sample customer hub with services, chat, updates, and booking management. Merchants can also enable booking deposits for selected services.
                 </p>
               </div>
 
