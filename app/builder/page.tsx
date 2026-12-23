@@ -21,8 +21,6 @@ const ICON_UPLOADED_LOG_PREFIX = "ndjc_icon_uploaded_";
 type ValidationErrors = {
   appName: boolean;
   appIcon: boolean;
-  logicModule: boolean;
-  uiPack: boolean;
   adminName: boolean;
   adminPassword: boolean;
   plan: boolean;
@@ -31,8 +29,6 @@ type ValidationErrors = {
 const EMPTY_VALIDATION_ERRORS: ValidationErrors = {
   appName: false,
   appIcon: false,
-  logicModule: false,
-  uiPack: false,
   adminName: false,
   adminPassword: false,
   plan: false,
@@ -314,8 +310,8 @@ export default function BuilderPage() {
     return LUNA_BEAUTY_EXAMPLE_SCREENS.find((screen) => screen.key === activePreview) || LUNA_BEAUTY_EXAMPLE_SCREENS[0];
   }, [activePreview]);
   const [appName, setAppName] = useState("");
-  const [moduleName, setModuleName] = useState("feature-showcase");
-  const [uiPackName, setUiPackName] = useState("ui-pack-showcase-greenpink");
+  const moduleName = "feature-showcase";
+  const uiPackName = "ui-pack-showcase-greenpink";
   const [adminName, setAdminName] = useState("");
   const [adminPassword, setAdminPassword] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -341,8 +337,6 @@ export default function BuilderPage() {
   const iconCropDragRef = useRef<IconCropDragState | null>(null);
   const appNameSectionRef = useRef<HTMLDivElement | null>(null);
   const appIconSectionRef = useRef<HTMLDivElement | null>(null);
-  const logicModuleSectionRef = useRef<HTMLDivElement | null>(null);
-  const uiPackSectionRef = useRef<HTMLDivElement | null>(null);
   const adminNameSectionRef = useRef<HTMLDivElement | null>(null);
   const adminPasswordSectionRef = useRef<HTMLDivElement | null>(null);
   const planSectionRef = useRef<HTMLDivElement | null>(null);
@@ -423,8 +417,6 @@ export default function BuilderPage() {
   const buildValidationErrors = (): ValidationErrors => ({
     appName: appName.trim().length === 0,
     appIcon: !iconUrl,
-    logicModule: moduleName.trim().length === 0,
-    uiPack: uiPackName.trim().length === 0,
     adminName: !isValidAdminEmail(adminName),
     adminPassword: !isValidAdminPassword(adminPassword),
     plan: planRef.current.trim().length === 0,
@@ -434,8 +426,6 @@ export default function BuilderPage() {
     const orderedKeys: Array<keyof ValidationErrors> = [
       "appName",
       "appIcon",
-      "logicModule",
-      "uiPack",
       "adminName",
       "adminPassword",
       "plan",
@@ -449,15 +439,11 @@ export default function BuilderPage() {
           ? appNameSectionRef.current
           : key === "appIcon"
             ? appIconSectionRef.current
-            : key === "logicModule"
-              ? logicModuleSectionRef.current
-              : key === "uiPack"
-                ? uiPackSectionRef.current
-                : key === "adminName"
-                  ? adminNameSectionRef.current
-                  : key === "adminPassword"
-                    ? adminPasswordSectionRef.current
-                    : planSectionRef.current;
+            : key === "adminName"
+              ? adminNameSectionRef.current
+              : key === "adminPassword"
+                ? adminPasswordSectionRef.current
+                : planSectionRef.current;
 
       if (target) {
         target.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -615,24 +601,12 @@ export default function BuilderPage() {
       draft?.appName ||
       "";
 
-    const nextModuleName =
-      params.get("module") ||
-      draft?.module ||
-      "feature-showcase";
-
-    const nextUiPackName =
-      params.get("uiPack") ||
-      draft?.uiPack ||
-      "ui-pack-showcase-greenpink";
-
     const nextAdminName =
       params.get("adminName") ||
       draft?.adminName ||
       "";
 
     setAppName(nextAppName);
-    setModuleName(nextModuleName);
-    setUiPackName(nextUiPackName);
     setAdminName(nextAdminName);
     setAdminPassword("");
 
@@ -693,11 +667,6 @@ export default function BuilderPage() {
       adminName: adminName.trim(),
     });
   }, [isDraftHydrated, appName, moduleName, uiPackName, adminName]);
-
-  const selectedModuleClass =
-    "rounded-full border border-indigo-400 bg-[linear-gradient(135deg,rgba(224,231,255,0.95),rgba(238,242,255,0.98))] px-4 py-2 text-indigo-700 shadow-[0_0_0_2px_rgba(99,102,241,0.12),0_10px_24px_rgba(99,102,241,0.12)] transition hover:-translate-y-0.5";
-  const unselectedModuleClass =
-    "rounded-full border border-slate-200 bg-white px-4 py-2 text-slate-500 transition hover:border-slate-300 hover:text-slate-700";
 
   const buildParams = {
     appName: appName.trim() || "Untitled App",
@@ -1008,52 +977,6 @@ export default function BuilderPage() {
     <p className="text-xs font-medium text-rose-500">App icon is required.</p>
   ) : null}
 </div>
-
-                  <div ref={logicModuleSectionRef} className="space-y-2">
-                    <div className="flex justify-between">
-                      <label className="text-sm font-semibold">Current Template</label>
-                      <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400">INCLUDED</span>
-                    </div>
-                    <p className="text-xs text-slate-400">Includes services, bookings, chat, updates, favorites, and merchant admin tools in one customer entry.</p>
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setModuleName("feature-showcase");
-                          setValidationErrors((prev) => ({ ...prev, logicModule: false }));
-                        }}
-                        className={moduleName === "feature-showcase" ? selectedModuleClass : unselectedModuleClass}
-                      >
-                        Showcase Hub
-                      </button>
-                    </div>
-                    {validationErrors.logicModule ? (
-                      <p className="text-xs font-medium text-rose-500">Customer hub template is required.</p>
-                    ) : null}
-                  </div>
-
-                  <div ref={uiPackSectionRef} className="space-y-2">
-                    <div className="flex justify-between">
-                      <label className="text-sm font-semibold">Current Style</label>
-                      <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400">INCLUDED</span>
-                    </div>
-                    <p className="text-xs text-slate-400">A clean mobile-friendly layout with a soft gray-white background, rounded cards, and green-pink action buttons.</p>
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setUiPackName("ui-pack-showcase-greenpink");
-                          setValidationErrors((prev) => ({ ...prev, uiPack: false }));
-                        }}
-                        className={uiPackName === "ui-pack-showcase-greenpink" ? selectedModuleClass : unselectedModuleClass}
-                      >
-                        Clean Neutral Style
-                      </button>
-                    </div>
-                    {validationErrors.uiPack ? (
-                      <p className="text-xs font-medium text-rose-500">Visual style is required.</p>
-                    ) : null}
-                  </div>
 
                   <div ref={adminNameSectionRef} className="space-y-2">
                     <div className="flex justify-between">
