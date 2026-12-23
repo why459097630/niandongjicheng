@@ -135,7 +135,7 @@ export default function Home() {
             </p>
 
             <div className="mb-6 max-w-[600px] text-base font-semibold leading-6 text-[#0f172a]">
-              Scan to open. Add to home screen.
+              Share your branded hub by QR code or link. Customers can add it to their home screen with your logo and use it like an app.
             </div>
 
             <div className="mb-5 max-w-[600px]">
