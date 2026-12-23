@@ -153,10 +153,6 @@ export default function Home() {
                 Build your customer hub
               </h3>
 
-              <p className="mt-4 max-w-[460px] text-[13px] font-medium tracking-[0.01em] text-[#64748b]">
-                No coding required · Create a branded customer entry for your local business
-              </p>
-
               <div className="mt-8 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:gap-4">
 <button
   type="button"
