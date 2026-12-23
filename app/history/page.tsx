@@ -121,12 +121,8 @@ function getCloudStatusMeta(item: BuildItem) {
   }
 
   if (item.cloudStatus === "read_only" || item.isWriteAllowed === false) {
-    const detail = item.cloudDeletesAt
-      ? `Deletes ${formatTime(item.cloudDeletesAt)}`
-      : "Writes disabled";
-
     return {
-      label: `Cloud read-only · ${detail}`,
+      label: "Cloud read-only",
       className: "border-amber-200 bg-amber-50/70 text-amber-800",
     };
   }
@@ -588,26 +584,19 @@ export default function HistoryPage() {
                       </div>
                       ) : null}
 
-                      {item.stage === "success" && (item.completedAt || (item.cloudStatus !== "deleted" && item.cloudExpiresAt) || item.storeId) ? (
-                        <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:gap-3">
-                          {item.completedAt ? (
-                            <div className="min-w-0 rounded-2xl border border-slate-200/70 bg-slate-50/65 px-4 py-3">
-                              <div className="text-xs font-medium uppercase tracking-[0.1em] text-slate-500">Completed</div>
-                              <div className="mt-1.5 break-words text-sm font-semibold text-[#0f172a]">{formatTime(item.completedAt)}</div>
+                      {item.stage === "success" ? (
+                        <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4 xl:gap-3">
+                          {[
+                            { label: "Completed", value: item.completedAt ? formatTime(item.completedAt) : "—" },
+                            { label: "Cloud expires", value: item.cloudExpiresAt ? formatTime(item.cloudExpiresAt) : "—" },
+                            { label: "Cloud deletes at", value: item.cloudDeletesAt ? formatTime(item.cloudDeletesAt) : "—" },
+                            { label: "Store ID", value: item.storeId || "—" },
+                          ].map(({ label, value }) => (
+                            <div key={label} className="min-w-0 rounded-2xl border border-slate-200/70 bg-slate-50/65 px-4 py-3">
+                              <div className="text-xs font-medium uppercase tracking-[0.1em] text-slate-500">{label}</div>
+                              <div className="mt-1.5 break-words text-sm font-semibold text-[#0f172a]">{value}</div>
                             </div>
-                          ) : null}
-                          {item.cloudStatus !== "deleted" && item.cloudExpiresAt ? (
-                            <div className="min-w-0 rounded-2xl border border-slate-200/70 bg-slate-50/65 px-4 py-3">
-                              <div className="text-xs font-medium uppercase tracking-[0.1em] text-slate-500">Cloud expires</div>
-                              <div className="mt-1.5 break-words text-sm font-semibold text-[#0f172a]">{formatTime(item.cloudExpiresAt)}</div>
-                            </div>
-                          ) : null}
-                          {item.storeId ? (
-                            <div className="min-w-0 rounded-2xl border border-slate-200/70 bg-slate-50/65 px-4 py-3">
-                              <div className="text-xs font-medium uppercase tracking-[0.1em] text-slate-500">Store ID</div>
-                              <div className="mt-1.5 break-all text-sm font-semibold text-[#0f172a]">{item.storeId}</div>
-                            </div>
-                          ) : null}
+                          ))}
                         </div>
                       ) : null}
 
