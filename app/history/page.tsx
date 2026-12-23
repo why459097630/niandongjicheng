@@ -99,8 +99,8 @@ function getStageMeta(stage: FinalBuildItem["stage"]) {
     return {
       label: "Completed",
       icon: <CheckCircle2 className="h-4 w-4 text-emerald-500" />,
-      chipClass: "bg-emerald-100 text-emerald-600",
-      cardClass: "border-emerald-200/80 bg-emerald-50/30 shadow-[0_14px_40px_rgba(16,185,129,0.12)]",
+      chipClass: "bg-emerald-100 text-emerald-700",
+      cardClass: "border-emerald-200/80 bg-white/85",
     };
   }
 
@@ -108,7 +108,7 @@ function getStageMeta(stage: FinalBuildItem["stage"]) {
     label: "Failed",
     icon: <TriangleAlert className="h-4 w-4 text-red-500" />,
     chipClass: "bg-red-100 text-red-500",
-    cardClass: "border-red-200/80 bg-red-50/40 shadow-[0_14px_40px_rgba(239,68,68,0.10)]",
+    cardClass: "border-red-200/80 bg-red-50/30",
   };
 }
 
@@ -116,7 +116,7 @@ function getCloudStatusMeta(item: BuildItem) {
   if (item.cloudStatus === "deleted") {
     return {
       label: "Cloud deleted",
-      className: "border-red-200/80 bg-white/80 text-red-600 shadow-[0_6px_18px_rgba(239,68,68,0.06)]",
+      className: "border-red-200 bg-red-50/70 text-red-700",
     };
   }
 
@@ -127,14 +127,14 @@ function getCloudStatusMeta(item: BuildItem) {
 
     return {
       label: `Cloud read-only · ${detail}`,
-      className: "border-amber-200/80 bg-white/80 text-amber-700 shadow-[0_6px_18px_rgba(245,158,11,0.08)]",
+      className: "border-amber-200 bg-amber-50/70 text-amber-800",
     };
   }
 
   if (item.cloudStatus === "active") {
     return {
       label: "Cloud active",
-      className: "border-sky-200/80 bg-white/80 text-sky-700 shadow-[0_6px_18px_rgba(14,165,233,0.06)]",
+      className: "border-sky-200 bg-sky-50/70 text-sky-700",
     };
   }
 
@@ -538,19 +538,19 @@ export default function HistoryPage() {
               return (
                 <div
                   key={item.runId}
-                  className={`mx-auto w-full max-w-7xl rounded-[24px] border p-4 shadow-[0_14px_40px_rgba(15,23,42,0.05)] backdrop-blur-xl transition-all hover:-translate-y-0.5 hover:shadow-[0_18px_46px_rgba(15,23,42,0.07)] md:rounded-[28px] md:p-6 ${meta.cardClass}`}
+                  className={`mx-auto w-full max-w-7xl rounded-[24px] border p-4 shadow-[0_6px_20px_rgba(15,23,42,0.045)] transition-shadow hover:shadow-[0_10px_26px_rgba(15,23,42,0.07)] md:rounded-[28px] md:p-6 ${meta.cardClass}`}
                 >
                   <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
                     <div className="min-w-0 flex-1">
                       <div>
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                          <div className="min-w-0 break-words text-xl font-bold tracking-[-0.03em] text-[#0f172a] md:shrink-0">{item.appName}</div>
-                          <div className={`inline-flex shrink-0 items-center gap-2 rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] ${meta.chipClass}`}>
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                          <div className="mr-1 min-w-0 break-words text-xl font-bold tracking-[-0.03em] text-[#0f172a]">{item.appName}</div>
+                          <div className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.1em] ${meta.chipClass}`}>
                             {meta.icon}
                             {meta.label}
                           </div>
-                          <span className="break-words text-[11px] text-slate-500">Created · {formatTime(item.createdAt)}</span>
-                          <span className="min-w-0 max-w-full break-all text-[11px] text-slate-500">Run ID · {item.runId}</span>
+                          <span className="break-words text-xs font-medium text-slate-600">Created · {formatTime(item.createdAt)}</span>
+                          <span className="min-w-0 max-w-full break-all text-xs font-medium text-slate-600">Run ID · {item.runId}</span>
                           {cloudMeta ? (
                             <div className={`inline-flex max-w-full items-center rounded-full border px-3 py-1 text-[11px] font-semibold ${cloudMeta.className}`}>
                               {cloudMeta.label}
@@ -589,23 +589,23 @@ export default function HistoryPage() {
                       ) : null}
 
                       {item.stage === "success" && (item.completedAt || (item.cloudStatus !== "deleted" && item.cloudExpiresAt) || item.storeId) ? (
-                        <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:mt-5 xl:gap-3">
+                        <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:gap-3">
                           {item.completedAt ? (
-                            <div className="min-w-0 rounded-2xl border border-slate-200/70 bg-white/80 px-3 py-2.5 xl:px-4 xl:py-3">
-                              <div className="text-[10px] uppercase tracking-[0.12em] text-slate-400 xl:text-[11px]">Completed</div>
-                              <div className="mt-1.5 break-words text-[13px] font-semibold text-[#0f172a] xl:mt-2 xl:text-sm">{formatTime(item.completedAt)}</div>
+                            <div className="min-w-0 rounded-2xl border border-slate-200/70 bg-slate-50/65 px-4 py-3">
+                              <div className="text-xs font-medium uppercase tracking-[0.1em] text-slate-500">Completed</div>
+                              <div className="mt-1.5 break-words text-sm font-semibold text-[#0f172a]">{formatTime(item.completedAt)}</div>
                             </div>
                           ) : null}
                           {item.cloudStatus !== "deleted" && item.cloudExpiresAt ? (
-                            <div className="min-w-0 rounded-2xl border border-slate-200/70 bg-white/80 px-3 py-2.5 xl:px-4 xl:py-3">
-                              <div className="text-[10px] uppercase tracking-[0.12em] text-slate-400 xl:text-[11px]">Cloud expires</div>
-                              <div className="mt-1.5 break-words text-[13px] font-semibold text-[#0f172a] xl:mt-2 xl:text-sm">{formatTime(item.cloudExpiresAt)}</div>
+                            <div className="min-w-0 rounded-2xl border border-slate-200/70 bg-slate-50/65 px-4 py-3">
+                              <div className="text-xs font-medium uppercase tracking-[0.1em] text-slate-500">Cloud expires</div>
+                              <div className="mt-1.5 break-words text-sm font-semibold text-[#0f172a]">{formatTime(item.cloudExpiresAt)}</div>
                             </div>
                           ) : null}
                           {item.storeId ? (
-                            <div className="min-w-0 rounded-2xl border border-slate-200/70 bg-white/80 px-3 py-2.5 xl:px-4 xl:py-3">
-                              <div className="text-[10px] uppercase tracking-[0.12em] text-slate-400 xl:text-[11px]">Store ID</div>
-                              <div className="mt-1.5 break-all text-[13px] font-semibold text-[#0f172a] xl:mt-2 xl:text-sm">{item.storeId}</div>
+                            <div className="min-w-0 rounded-2xl border border-slate-200/70 bg-slate-50/65 px-4 py-3">
+                              <div className="text-xs font-medium uppercase tracking-[0.1em] text-slate-500">Store ID</div>
+                              <div className="mt-1.5 break-all text-sm font-semibold text-[#0f172a]">{item.storeId}</div>
                             </div>
                           ) : null}
                         </div>
@@ -649,7 +649,7 @@ export default function HistoryPage() {
     ) : (
       <div
         aria-disabled="true"
-        className="inline-flex h-[42px] w-full cursor-not-allowed items-center justify-center gap-2 rounded-full border border-slate-200 bg-slate-100 px-5 text-sm font-semibold text-slate-400 shadow-[0_6px_14px_rgba(148,163,184,0.06)] lg:h-[40px] lg:w-[164px]"
+        className="inline-flex h-[42px] w-full cursor-not-allowed items-center justify-center gap-2 rounded-full border border-slate-200/70 bg-slate-50 px-5 text-sm font-medium text-slate-500 lg:h-[40px] lg:w-[164px]"
       >
         <Download className="h-4 w-4" />
         Unavailable
@@ -685,7 +685,7 @@ export default function HistoryPage() {
       ) : showRenewUnavailable ? (
         <div
           aria-disabled="true"
-          className="inline-flex h-[42px] w-full cursor-not-allowed items-center justify-center rounded-full border border-slate-200 bg-slate-100 px-5 text-sm font-semibold text-slate-400 shadow-[0_6px_14px_rgba(148,163,184,0.06)] lg:h-[40px] lg:w-[164px]"
+          className="inline-flex h-[42px] w-full cursor-not-allowed items-center justify-center rounded-full border border-slate-200/70 bg-slate-50 px-5 text-sm font-medium text-slate-500 lg:h-[40px] lg:w-[164px]"
         >
           {renewUnavailableLabel}
         </div>
