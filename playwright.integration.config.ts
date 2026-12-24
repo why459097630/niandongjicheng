@@ -13,6 +13,8 @@ const env = {
   ADMIN_EMAIL_ALLOWLIST: "admin@example.test",
   GUEST_CHAT_SECRET: "fixture-only-signing-secret",
   CRON_SECRET: "fixture-cron-secret",
+  API_SECRET: "fixture-api-secret",
+  APP_CLOUD_SUPABASE_ANON_KEY: "fixture-cloud-anon",
   SITE_URL: "http://localhost:3201",
   ORDER_PAYLOAD_SECRET: "fixture-order-secret",
   PAYPAL_CLIENT_ID: "fixture-client",

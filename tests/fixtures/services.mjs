@@ -117,6 +117,44 @@ function rpc(cloud, name, args) {
     if (args.p_store_id) state.cloud.stores = table(true,"stores").filter(x => x.store_id !== args.p_store_id);
     return true;
   }
+  if (name === "ndjc_finalize_firebase_allocation") {
+    const allocation = table(false,"firebase_app_allocations").find(x => x.store_id === args.p_store_id);
+    if (!allocation || allocation.allocation_status === "deleted") return null;
+    const pool = table(false,"firebase_project_pool").find(x => x.project_id === allocation.firebase_project_id);
+    if (!pool) throw Error("Firebase project pool missing");
+    pool.active_count = Math.max(0,pool.active_count-1);
+    pool.status = pool.active_count >= pool.app_limit ? "full" : "active";
+    Object.assign(allocation,{ allocation_status:"deleted", released_at:nowIso, firebase_deleted_at:nowIso });
+    return null;
+  }
+  if (name === "ndjc_claim_cleanup") {
+    const stores = table(true,"stores");
+    for (const store of stores) {
+      if (store.service_status === "active" && Date.parse(store.service_end_at) <= Date.now()) {
+        store.service_status = "read_only"; store.is_write_allowed = false;
+      }
+    }
+    return stores.filter(s => s.service_status !== "deleted" && Date.parse(s.delete_at) <= Date.now() &&
+      !table(true,"ndjc_renewal_holds").some(h => h.store_id === s.store_id))
+      .slice(0,args.p_limit || 10).map(s => {
+        if (!table(true,"ndjc_cleanup_claims").some(c => c.store_id === s.store_id))
+          table(true,"ndjc_cleanup_claims").push({ store_id: s.store_id });
+        return s.store_id;
+      });
+  }
+  if (name === "ndjc_cleanup_objects") {
+    if (!table(true,"ndjc_cleanup_claims").some(c => c.store_id === args.p_store_id)) return [];
+    return table(true,"storage_objects").filter(o => o.object_name.startsWith(args.p_store_id + "/"));
+  }
+  if (name === "ndjc_finish_cleanup") {
+    const store = table(true,"stores").find(s => s.store_id === args.p_store_id);
+    if (!store || store.service_status === "deleted") return null;
+    if (table(true,"storage_objects").some(o => o.object_name.startsWith(args.p_store_id + "/"))) throw Error("Storage cleanup is incomplete");
+    store.service_status = "deleted"; store.is_write_allowed = false;
+    state.cloud.ndjc_cleanup_claims = table(true,"ndjc_cleanup_claims").filter(c => c.store_id !== args.p_store_id);
+    return null;
+  }
+  if (["ndjc_inc_dish_view_count","ndjc_inc_dish_click_count","ndjc_inc_announcement_view_count"].includes(name)) return true;
   if (name === "ndjc_begin_cloud_renewal") { state.renewals[args.p_order_id] = { store: args.p_store_id }; return true; }
   if (name === "ndjc_record_renewal_payment" || name === "ndjc_prepare_renewal_refund" ||
       name === "ndjc_finish_renewal_refund") return true;
@@ -200,6 +238,13 @@ async function handler(req, res, cloud) {
       if (!object) return fail(res, "Object not found", 404);
       res.writeHead(200, { "content-type": object.type });
       return res.end(Buffer.from(object.bytes, "base64"));
+    }
+    if (req.method === "DELETE" && cloud) {
+      const input = await body(req);
+      const bucket = path.slice("/storage/v1/object/".length);
+      state.cloud.storage_objects = table(true,"storage_objects").filter(o =>
+        o.bucket_id !== bucket || !(input.prefixes || []).includes(o.object_name));
+      return json(res,200,[]);
     }
     if (req.method === "POST" || req.method === "PUT") {
       const chunks = [];

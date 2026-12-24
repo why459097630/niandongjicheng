@@ -396,73 +396,8 @@ export async function finalizeFirebaseAllocationDeletion(
   supabase: SupabaseClient,
   storeId: string,
 ): Promise<void> {
-  const { data, error } = await supabase
-    .from("firebase_app_allocations")
-    .select(
-      "id,store_id,project_type,firebase_project_id,firebase_credentials_env_key,package_name,allocation_status,cleanup_requested_at,released_at,firebase_deleted_at,created_at,updated_at",
-    )
-    .eq("store_id", storeId)
-    .maybeSingle();
-
+  const { error } = await supabase.rpc("ndjc_finalize_firebase_allocation", { p_store_id: storeId });
   if (error) {
-    throw new Error(`Failed to load firebase allocation for finalize delete: ${error.message}`);
-  }
-
-  const allocation = (data as FirebaseAllocationRow | null) || null;
-
-  if (!allocation) {
-    return;
-  }
-
-  if (allocation.allocation_status === "deleted") {
-    return;
-  }
-
-  const now = new Date().toISOString();
-
-  const { error: updateAllocationError } = await supabase
-    .from("firebase_app_allocations")
-    .update({
-      allocation_status: "deleted",
-      released_at: now,
-      firebase_deleted_at: now,
-    })
-    .eq("store_id", storeId);
-
-  if (updateAllocationError) {
-    throw new Error(`Failed to finalize firebase allocation delete: ${updateAllocationError.message}`);
-  }
-
-  const { data: poolData, error: poolError } = await supabase
-    .from("firebase_project_pool")
-    .select(
-      "id,project_id,project_type,credential_env_key,app_limit,active_count,status,sort_order,created_at,updated_at",
-    )
-    .eq("project_id", allocation.firebase_project_id)
-    .maybeSingle();
-
-  if (poolError) {
-    throw new Error(`Failed to load firebase project pool row for finalize delete: ${poolError.message}`);
-  }
-
-  const poolRow = (poolData as FirebaseProjectPoolRow | null) || null;
-
-  if (!poolRow) {
-    return;
-  }
-
-  const nextCount = poolRow.active_count > 0 ? poolRow.active_count - 1 : 0;
-  const nextStatus = nextCount >= poolRow.app_limit ? "full" : "active";
-
-  const { error: poolUpdateError } = await supabase
-    .from("firebase_project_pool")
-    .update({
-      active_count: nextCount,
-      status: nextStatus,
-    })
-    .eq("project_id", poolRow.project_id);
-
-  if (poolUpdateError) {
-    throw new Error(`Failed to decrement firebase project active_count: ${poolUpdateError.message}`);
+    throw new Error(`Failed to finalize firebase allocation delete: ${error.message}`);
   }
 }

@@ -14,7 +14,7 @@
     "test:chat:e2e": "playwright test tests/browser/admin-chat-flow.spec.ts tests/browser/customer-chat-guest.spec.ts tests/browser/guest-chat-access.spec.ts tests/browser/chat-message-cursor.spec.ts tests/browser/support-chat-lifecycle.spec.ts",
     "test:unit": "node --test tests/*.test.cjs",
     "test:e2e": "playwright test",
-    "test:sql": "npm run test:chat:sql && npm run test:payments:sql",
+    "test:sql": "npm run test:chat:sql && npm run test:payments:sql && node --test tests/sql/firebase-finalize.test.mjs",
     "test:integration": "playwright test -c playwright.integration.config.ts"
   },
   "dependencies": {
