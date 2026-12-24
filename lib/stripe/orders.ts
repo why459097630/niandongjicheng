@@ -171,30 +171,19 @@ export async function createRenewOrder(input: {
   storeId: string;
   renewId: string;
   payload: RenewOrderPayload;
-}): Promise<StripeOrderRecord> {
+  amountCents: number;
+  currency: string;
+  priceId: string;
+}): Promise<StripeOrderRecord | null> {
   const supabase = getServiceSupabase();
   const encrypted = encryptOrderPayload(input.payload);
-
-  const { data, error } = await supabase
-    .from("web_stripe_orders")
-    .insert({
-      order_kind: "renew_cloud",
-      user_id: input.userId,
-      store_id: input.storeId,
-      renew_id: input.renewId,
-      status: "created",
-      payload_ciphertext: encrypted.ciphertext,
-      payload_iv: encrypted.iv,
-      payload_tag: encrypted.tag,
-    })
-    .select("*")
-    .single();
-
-  if (error || !data) {
-    throw new Error(error?.message || "Failed to create renew order.");
-  }
-
-  return data as StripeOrderRecord;
+  const { data, error } = await supabase.rpc("ndjc_reserve_renew_checkout", {
+    p_user_id: input.userId, p_store_id: input.storeId, p_renew_id: input.renewId,
+    p_amount: input.amountCents, p_currency: input.currency.toLowerCase(), p_price_id: input.priceId,
+    p_ciphertext: encrypted.ciphertext, p_iv: encrypted.iv, p_tag: encrypted.tag,
+  }).maybeSingle();
+  if (error) throw new Error(error.message);
+  return data as StripeOrderRecord | null;
 }
 
 export async function attachStripeSessionToOrder(

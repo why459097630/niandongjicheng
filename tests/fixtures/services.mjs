@@ -94,6 +94,18 @@ function filterRows(rows, params) {
 }
 function rpc(cloud, name, args) {
   const nowIso = now();
+  if (name === "ndjc_reserve_renew_checkout") {
+    const orders = table(false, "web_stripe_orders");
+    if (orders.some(o => o.order_kind === "renew_cloud" && o.user_id === args.p_user_id &&
+        o.store_id === args.p_store_id && Date.parse(o.created_at) >= Date.now() - 60000 &&
+        ["created","checkout_created","paid","processing"].includes(o.status))) return null;
+    const order = { id: randomUUID(), order_kind: "renew_cloud", user_id: args.p_user_id,
+      store_id: args.p_store_id, renew_id: args.p_renew_id, status: "created",
+      amount_subtotal: args.p_amount, amount_total: args.p_amount, currency: args.p_currency,
+      price_id: args.p_price_id, payload_ciphertext: args.p_ciphertext, payload_iv: args.p_iv,
+      payload_tag: args.p_tag, created_at: nowIso, updated_at: nowIso };
+    orders.push(order); return order;
+  }
   if (name === "allocate_store_id") return { store_id: "store_" + String(++state.counter).padStart(6, "0") };
   if (name === "ndjc_reserve_generation") {
     const count = Object.values(state.reservations).filter(x => x.user === args.p_user_id && !x.aborted).length;

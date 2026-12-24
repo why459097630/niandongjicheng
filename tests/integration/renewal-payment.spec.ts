@@ -205,3 +205,24 @@ test("支付后台在退款响应丢失后核对并完成退款", async ({ page,
   expect(final.cloud.stores[0].service_end_at).toBe(end);
   expect(Object.keys(final.refunds || {})).toHaveLength(1);
 });
+
+test("并发创建续费只保留一笔，付款按订单保存的报价核对", async ({ context, request }) => {
+  await setup(request);
+  await signIn(context, "alice");
+  const results = await Promise.all(Array.from({ length: 4 }, () =>
+    context.request.post("/api/paypal/create-renew-order", { data: { storeId, renewId: "30d" } })));
+  expect(results.map(r => r.status()).sort()).toEqual([200, 409, 409, 409]);
+  const s = await state(request);
+  expect(s.tables.web_stripe_orders).toHaveLength(1);
+  const order = s.tables.web_stripe_orders[0];
+  expect(order.amount_total).toBe(4900);
+  const paypal = s.paypal["PAYPAL-1"];
+  // Simulate a checkout created before a price change.
+  order.amount_total = order.amount_subtotal = 3900;
+  paypal.purchase_units[0].amount.value = "39.00";
+  paypal.status = "APPROVED";
+  await seed(request, { tables: s.tables, paypal: s.paypal });
+  const response = await context.request.post("/api/paypal/capture-order", { data: { paypalOrderId: paypal.id } });
+  expect(await response.json()).toMatchObject({ ok: true, processed: true });
+  expect((await state(request)).tables.web_stripe_orders[0].amount_total).toBe(3900);
+});

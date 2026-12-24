@@ -4,8 +4,9 @@ import {
 import { processStripeOrderById } from "@/lib/stripe/compensation";
 import { capturePayPalOrder, getPayPalOrder, readPayPalCaptureSnapshot, type PayPalCaptureResponse } from "@/lib/paypal/client";
 import {
-  getPayPalCurrency, getPayPalGenerateAmountCents, getPayPalPriceMarker, getPayPalRenewAmountCents,
+  getPayPalPriceMarker,
 } from "@/lib/paypal/pricing";
+import { getPayPalOrderPrice } from "@/lib/paypal/orderPrice";
 import { cloudRpc } from "@/lib/build/appCloud";
 import { RenewalRequestError } from "@/lib/paypal/cloudRenewalCheckout";
 
@@ -28,8 +29,7 @@ export async function completePayPalOrder(paypalOrderId: string, expectedKind?: 
   if (order.status !== "checkout_created") {
     throw new RenewalRequestError(409, "This order cannot be captured.");
   }
-  const expectedAmountCents = order.order_kind === "generate_app"
-    ? getPayPalGenerateAmountCents() : getPayPalRenewAmountCents(order.renew_id || "");
+  const price = getPayPalOrderPrice(order);
   let approvedCapture = completedCapture;
   if (order.order_kind === "renew_cloud") {
     if (!order.store_id) throw new RenewalRequestError(400, "Renewal store is missing.");
@@ -42,7 +42,7 @@ export async function completePayPalOrder(paypalOrderId: string, expectedKind?: 
   }
   const captured = approvedCapture || await capturePayPalOrder(paypalOrderId);
   const snapshot = readPayPalCaptureSnapshot({
-    capturedOrder: captured, expectedCurrency: getPayPalCurrency(), expectedAmountCents,
+    capturedOrder: captured, expectedCurrency: price.currency, expectedAmountCents: price.amountCents,
   });
   await syncOrderCheckoutSnapshot({
     orderId: order.id, stripeSessionId: paypalOrderId,

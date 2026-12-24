@@ -10,24 +10,12 @@ import {
   verifyPayPalWebhook,
 } from "@/lib/paypal/client";
 import {
-  getPayPalCurrency,
-  getPayPalGenerateAmountCents,
   getPayPalPriceMarker,
-  getPayPalRenewAmountCents,
 } from "@/lib/paypal/pricing";
 
+import { getPayPalOrderPrice } from "@/lib/paypal/orderPrice";
+
 export const runtime = "nodejs";
-
-function getExpectedAmountCents(input: {
-  orderKind: "generate_app" | "renew_cloud";
-  renewId?: string | null;
-}) {
-  if (input.orderKind === "generate_app") {
-    return getPayPalGenerateAmountCents();
-  }
-
-  return getPayPalRenewAmountCents(input.renewId || "");
-}
 
 function readWebhookOrderId(event: PayPalWebhookEvent): string {
   return String(event.resource?.supplementary_data?.related_ids?.order_id || "").trim();
@@ -93,11 +81,9 @@ export async function POST(request: NextRequest) {
     }
 
     const amountSnapshot = readWebhookAmountCents(event);
-    const expectedCurrency = getPayPalCurrency();
-    const expectedAmountCents = getExpectedAmountCents({
-      orderKind: order.order_kind,
-      renewId: order.renew_id,
-    });
+    const price = getPayPalOrderPrice(order);
+    const expectedCurrency = price.currency;
+    const expectedAmountCents = price.amountCents;
 
     if (amountSnapshot.currency !== expectedCurrency.toUpperCase()) {
       throw new Error(
