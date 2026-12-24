@@ -42,6 +42,7 @@ export async function POST(request: Request) {
       .from("support_conversations")
       .update({
         status,
+        ...(status === "closed" ? { auto_reply_pending_message_id: null, auto_reply_pending_at: null } : {}),
         updated_at: now,
       })
       .eq("id", conversationId)

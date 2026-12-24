@@ -5,7 +5,6 @@ import { verifyGuestAccessToken } from "@/lib/chat/guestAccess";
 import { readSupportMessageCursor, supportMessageBeforeFilter } from "@/lib/chat/messageCursor";
 import {
   processConversationAutoReply,
-  scheduleConversationAutoReply,
 } from "@/lib/chat/autoReply";
 
 type SendMessageBody = {
@@ -251,22 +250,13 @@ export async function POST(request: Request) {
       }
     }
 
-    const { data: sendRows, error: sendError } = await supabase.rpc("support_send_user_message", {
+    const { error: sendError } = await supabase.rpc("support_send_user_message", {
       p_conversation_id: conversation.id,
       p_body: messageBody,
     });
 
     if (sendError) {
       throw sendError;
-    }
-
-    const sentMessageId =
-      Array.isArray(sendRows) && sendRows.length > 0 && sendRows[0]?.message_id
-        ? String(sendRows[0].message_id)
-        : "";
-
-    if (sentMessageId) {
-      await scheduleConversationAutoReply(supabase, conversation.id, sentMessageId);
     }
 
     return NextResponse.json({
