@@ -164,3 +164,21 @@ test("关闭自动回复立即取消等待任务，重新开启不会发送旧�
   assert.equal((await db.query("select public.support_process_due_auto_replies() as n")).rows[0].n, 0);
   assert.equal(await countMessages(id, "admin"), 0);
 });
+
+test("已读仅清除当前会话对应方向的未读计数", async () => {
+  const first = "66666666-6666-4666-8666-666666666666";
+  const second = "77777777-7777-4777-8777-777777777777";
+  await createConversation(first);
+  await createConversation(second);
+  await db.query("select * from public.support_send_user_message($1, 'First')", [first]);
+  await db.query("select * from public.support_send_user_message($1, 'Second')", [second]);
+  await db.query("select * from public.support_send_admin_message($1, 'Reply', null)", [first]);
+  await db.query("select public.support_mark_admin_read($1)", [first]);
+  assert.equal((await state(first)).admin_unread_count, 0);
+  assert.equal((await state(first)).user_unread_count, 1);
+  assert.equal((await state(second)).admin_unread_count, 1);
+  await db.query("select public.support_mark_user_read($1)", [first]);
+  assert.equal((await state(first)).user_unread_count, 0);
+  const unread = (await db.query("select count(*)::int as n from public.support_messages where conversation_id = $1 and read_by_admin_at is null and sender_role = 'user'", [second])).rows[0].n;
+  assert.equal(unread, 1);
+});
