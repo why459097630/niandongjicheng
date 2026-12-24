@@ -140,11 +140,14 @@ export default function Home() {
 
             <div className="mb-5 max-w-[600px]">
               <div className="text-xl font-bold tracking-[-0.03em] text-[#0f172a]">$49 / 30 days</div>
+              <p className="mt-1 text-sm leading-6 text-slate-600">
+                Free to generate · 14 days of cloud service included
+              </p>
               <p className="mt-1 text-sm font-medium leading-6 text-slate-600">
                 Unlimited staff · Unlimited bookings · All core features included
               </p>
               <p className="mt-1 text-xs leading-5 text-slate-500">
-                No extra NDJC staff fees, booking fees, or booking commissions. Payment processing fees may apply.
+                Renew manually after the trial. No extra NDJC staff fees, booking fees, or booking commissions. Payment processing fees may apply.
               </p>
             </div>
 
