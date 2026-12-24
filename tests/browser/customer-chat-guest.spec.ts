@@ -28,7 +28,7 @@ async function prepareGuestChat(page: Page, initialMessages = [{
   senderRole: "user",
   body: "Earlier support message",
   createdAt: baseTime,
-}]) {
+}], olderMessages: typeof initialMessages = []) {
   const sent: string[] = [];
   let currentMessages = [...initialMessages];
   let messageLoads = 0;
@@ -60,7 +60,13 @@ async function prepareGuestChat(page: Page, initialMessages = [{
   await page.route("**/api/chat/messages**", async route => {
     if (route.request().method() === "GET") {
       messageLoads += 1;
-      await route.fulfill({ json: { ok: true, messages: currentMessages, hasMore: false } });
+      const url = new URL(route.request().url());
+      const older = url.searchParams.has("beforeAt");
+      await route.fulfill({ json: {
+        ok: true,
+        messages: older ? olderMessages : currentMessages,
+        hasMore: !older && olderMessages.length > 0,
+      } });
       return;
     }
 
@@ -89,6 +95,21 @@ test("访客首次打开聊天后立即加载历史消息", async ({ page }) => 
 
   await expect(page.getByText("Earlier support message", { exact: true })).toBeVisible({ timeout: 3500 });
   expect(chat.getMessageLoads()).toBe(1);
+});
+
+test("访客加载更早消息后保留当前消息", async ({ page }) => {
+  await prepareGuestChat(page, undefined, [{
+    id: "11111111-1111-4111-8111-111111111111",
+    senderRole: "admin",
+    body: "Older reply",
+    createdAt: "2026-12-24T07:00:00.000Z",
+  }]);
+
+  await expect(page.getByText("Earlier support message", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Load earlier messages" }).click();
+  await expect(page.getByText("Older reply", { exact: true })).toBeVisible();
+  await expect(page.getByText("Earlier support message", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Load earlier messages" })).toHaveCount(0);
 });
 
 test("重复消息不会被当成成功清空，访客可以正常发送新消息", async ({ page }) => {

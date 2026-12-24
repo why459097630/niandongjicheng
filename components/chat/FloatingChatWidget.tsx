@@ -51,6 +51,7 @@ type BootstrapResponse = {
 type MessagesResponse = {
   ok: boolean;
   messages?: ChatMessage[];
+  hasMore?: boolean;
   duplicateSkipped?: boolean;
   error?: string;
 };
@@ -87,6 +88,11 @@ function isNearBottom(element: HTMLElement) {
   return distance < 48;
 }
 
+function compareMessagePosition(left: ChatMessage, right: ChatMessage) {
+  const timeDifference = new Date(left.createdAt).getTime() - new Date(right.createdAt).getTime();
+  return timeDifference || left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id);
+}
+
 export default function FloatingChatWidget() {
   const supabase = useMemo<ChatSupabaseClient | null>(() => {
     const hasUrl = !!process.env.NEXT_PUBLIC_WEB_SUPABASE_URL;
@@ -105,7 +111,10 @@ export default function FloatingChatWidget() {
 
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
-  const messagePollingRef = useRef(false);
+  const messageRequestRef = useRef<{ conversationId: string; controller: AbortController } | null>(null);
+  const messageRequestIdRef = useRef(0);
+  const activeConversationIdRef = useRef("");
+  const hasLoadedOlderRef = useRef(false);
   const summaryPollingRef = useRef(false);
   const contactSaveTimerRef = useRef<number | null>(null);
   const previousMessageCountRef = useRef(0);
@@ -119,6 +128,8 @@ export default function FloatingChatWidget() {
   const [guestAccessToken, setGuestAccessToken] = useState("");
   const [conversationId, setConversationId] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
   const [draft, setDraft] = useState("");
   const [userEmail, setUserEmail] = useState("");
   const [userName, setUserName] = useState("");
@@ -296,13 +307,25 @@ export default function FloatingChatWidget() {
       markRead?: boolean;
       forceScroll?: boolean;
       accessToken?: string;
+      before?: ChatMessage;
+      older?: boolean;
+      forceReload?: boolean;
     }
   ) => {
     const targetAccessToken = options?.accessToken || guestAccessToken;
-    if (messagePollingRef.current || !targetAccessToken) return;
+    if (!targetAccessToken || activeConversationIdRef.current !== targetConversationId) return;
+    const currentRequest = messageRequestRef.current;
+    if (currentRequest?.conversationId === targetConversationId && !options?.forceReload) return;
+
+    currentRequest?.controller.abort();
+    const controller = new AbortController();
+    const requestId = ++messageRequestIdRef.current;
+    messageRequestRef.current = { conversationId: targetConversationId, controller };
+    const previousScrollHeight = messagesContainerRef.current?.scrollHeight ?? 0;
+    const previousScrollTop = messagesContainerRef.current?.scrollTop ?? 0;
 
     try {
-      messagePollingRef.current = true;
+      setLoadingOlderMessages(!!options?.older);
 
       const markRead = options?.markRead ? "1" : "0";
       const query = new URLSearchParams({
@@ -313,9 +336,15 @@ export default function FloatingChatWidget() {
         limit: String(CHAT_MESSAGE_LIMIT),
       });
 
+      if (options?.before) {
+        query.set("beforeAt", options.before.createdAt);
+        query.set("beforeId", options.before.id);
+      }
+
       const response = await fetch(`/api/chat/messages?${query.toString()}`, {
         method: "GET",
         cache: "no-store",
+        signal: controller.signal,
       });
 
       const json = (await response.json()) as MessagesResponse;
@@ -324,14 +353,35 @@ export default function FloatingChatWidget() {
         throw new Error(json.error || "Failed to load messages.");
       }
 
+      if (requestId !== messageRequestIdRef.current || activeConversationIdRef.current !== targetConversationId) return;
+
       const nextMessages = json.messages || [];
       const shouldAutoScroll =
-        options?.forceScroll ||
-        forceScrollRef.current ||
-        previousMessageCountRef.current === 0 ||
-        shouldStickToBottomRef.current;
+        !options?.older &&
+        (options?.forceScroll ||
+          forceScrollRef.current ||
+          previousMessageCountRef.current === 0 ||
+          shouldStickToBottomRef.current);
 
-      setMessages(nextMessages);
+      if (options?.older) {
+        setMessages((current) => {
+          const knownIds = new Set(current.map((item) => item.id));
+          return [...nextMessages.filter((item) => !knownIds.has(item.id)), ...current].sort(compareMessagePosition);
+        });
+        hasLoadedOlderRef.current = true;
+        setHasMoreMessages(!!json.hasMore);
+      } else {
+        setMessages((current) => {
+          const oldestIncoming = nextMessages[0];
+          if (!oldestIncoming) return nextMessages;
+          const incomingIds = new Set(nextMessages.map((item) => item.id));
+          const older = current.filter(
+            (item) => compareMessagePosition(item, oldestIncoming) < 0 && !incomingIds.has(item.id)
+          );
+          return [...older, ...nextMessages];
+        });
+        if (!hasLoadedOlderRef.current) setHasMoreMessages(!!json.hasMore);
+      }
       setLoadError(null);
 
       if (options?.markRead) {
@@ -343,11 +393,23 @@ export default function FloatingChatWidget() {
           scrollToBottom("auto");
           forceScrollRef.current = false;
         });
+      } else if (options?.older && nextMessages.length > 0) {
+        window.requestAnimationFrame(() => {
+          if (messagesContainerRef.current) {
+            const addedHeight = messagesContainerRef.current.scrollHeight - previousScrollHeight;
+            messagesContainerRef.current.scrollTop = previousScrollTop + addedHeight;
+          }
+        });
       }
     } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      if (requestId !== messageRequestIdRef.current) return;
       setLoadError(error instanceof Error ? error.message : "Failed to load messages.");
     } finally {
-      messagePollingRef.current = false;
+      if (requestId === messageRequestIdRef.current) {
+        messageRequestRef.current = null;
+        if (options?.older) setLoadingOlderMessages(false);
+      }
     }
   };
 
@@ -377,6 +439,14 @@ export default function FloatingChatWidget() {
         throw new Error(json.error || "Failed to start support chat.");
       }
 
+      if (activeConversationIdRef.current !== json.conversation.id) {
+        messageRequestRef.current?.controller.abort();
+        messageRequestIdRef.current += 1;
+        activeConversationIdRef.current = json.conversation.id;
+        hasLoadedOlderRef.current = false;
+        setMessages([]);
+        setHasMoreMessages(false);
+      }
       setConversationId(json.conversation.id);
 
       if (json.conversation.guestSessionId && json.conversation.guestSessionId !== guestSessionId) {
@@ -401,6 +471,7 @@ export default function FloatingChatWidget() {
         markRead: document.visibilityState === "visible",
         forceScroll: true,
         accessToken: json.conversation.accessToken,
+        forceReload: true,
       });
 
       await refreshConversationSummary(json.conversation.guestSessionId, json.conversation.accessToken);
@@ -415,6 +486,11 @@ export default function FloatingChatWidget() {
     if (!guestSessionId || !authChecked) return;
     void refreshConversationSummary();
   }, [guestSessionId, authChecked]);
+
+  useEffect(() => () => {
+    messageRequestRef.current?.controller.abort();
+    messageRequestIdRef.current += 1;
+  }, []);
 
   useEffect(() => {
     if (!isOpen || !guestSessionId || !authChecked) return;
@@ -519,6 +595,7 @@ export default function FloatingChatWidget() {
       await loadMessages(conversationId, guestSessionId, {
         markRead: document.visibilityState === "visible",
         forceScroll: true,
+        forceReload: true,
       });
 
       await refreshConversationSummary();
@@ -640,6 +717,26 @@ export default function FloatingChatWidget() {
                     </div>
                   ) : (
                     <div className="space-y-2">
+                      {hasMoreMessages ? (
+                        <div className="flex justify-center pb-2">
+                          <button
+                            type="button"
+                            disabled={loadingOlderMessages}
+                            onClick={() => {
+                              const firstMessage = messages[0];
+                              if (!firstMessage) return;
+                              void loadMessages(conversationId, guestSessionId, {
+                                before: firstMessage,
+                                older: true,
+                                forceReload: true,
+                              });
+                            }}
+                            className="rounded-full border border-slate-200 bg-white/90 px-4 py-2 text-xs font-semibold text-slate-600 shadow-sm transition hover:bg-white disabled:cursor-wait disabled:opacity-60"
+                          >
+                            {loadingOlderMessages ? "Loading…" : "Load earlier messages"}
+                          </button>
+                        </div>
+                      ) : null}
                       {messages.map((message, index) => {
                         const isUser = message.senderRole === "user";
 

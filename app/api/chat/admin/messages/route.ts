@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { assertAdminAccess } from "@/lib/chat/assertAdminAccess";
+import { readSupportMessageCursor, supportMessageBeforeFilter } from "@/lib/chat/messageCursor";
 
 function normalizeLimit(raw: string | null, fallback: number, max: number) {
   const parsed = Number(raw || fallback);
@@ -27,8 +28,7 @@ export async function GET(request: NextRequest) {
     const conversationId = request.nextUrl.searchParams.get("conversationId")?.trim() || "";
     const shouldMarkRead = request.nextUrl.searchParams.get("markRead") === "1";
     const limit = normalizeLimit(request.nextUrl.searchParams.get("limit"), 100, 100);
-    const beforeAt = request.nextUrl.searchParams.get("beforeAt")?.trim() || "";
-    const beforeId = request.nextUrl.searchParams.get("beforeId")?.trim() || "";
+    const cursorResult = readSupportMessageCursor(request.nextUrl.searchParams);
 
     if (!conversationId) {
       return NextResponse.json(
@@ -40,10 +40,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const validTimestamp = /^\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:\d{2})$/.test(beforeAt);
-    const validMessageId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(beforeId);
-
-    if ((beforeAt || beforeId) && (!validTimestamp || !validMessageId || !Number.isFinite(Date.parse(beforeAt)))) {
+    if (!cursorResult.ok) {
       return NextResponse.json(
         {
           ok: false,
@@ -82,13 +79,11 @@ export async function GET(request: NextRequest) {
       .order("created_at", { ascending: false })
       .order("id", { ascending: false });
 
-    if (beforeAt && beforeId) {
-      messagesQuery = messagesQuery.or(
-        `created_at.lt.${beforeAt},and(created_at.eq.${beforeAt},id.lt.${beforeId})`
-      );
+    if (cursorResult.cursor) {
+      messagesQuery = messagesQuery.or(supportMessageBeforeFilter(cursorResult.cursor));
     }
 
-    const { data: messages, error: messagesError } = await messagesQuery.limit(limit);
+    const { data: messages, error: messagesError } = await messagesQuery.limit(limit + 1);
 
     if (messagesError) {
       throw messagesError;
@@ -104,7 +99,8 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const nextMessages = [...(messages || [])].reverse();
+    const hasMore = (messages || []).length > limit;
+    const nextMessages = (messages || []).slice(0, limit).reverse();
 
     return NextResponse.json({
       ok: true,
@@ -114,7 +110,7 @@ export async function GET(request: NextRequest) {
         body: item.body,
         createdAt: item.created_at,
       })),
-      hasMore: (messages || []).length >= limit,
+      hasMore,
     });
   } catch (error) {
     return NextResponse.json(

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient as createServerClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { verifyGuestAccessToken } from "@/lib/chat/guestAccess";
+import { readSupportMessageCursor, supportMessageBeforeFilter } from "@/lib/chat/messageCursor";
 import {
   processConversationAutoReply,
   scheduleConversationAutoReply,
@@ -87,6 +88,7 @@ export async function GET(request: NextRequest) {
     const accessToken = request.nextUrl.searchParams.get("accessToken")?.trim() || "";
     const shouldMarkRead = request.nextUrl.searchParams.get("markRead") === "1";
     const limit = normalizeLimit(request.nextUrl.searchParams.get("limit"), 100, 100);
+    const cursorResult = readSupportMessageCursor(request.nextUrl.searchParams);
 
     if (!conversationId || !guestSessionId || !accessToken) {
       return NextResponse.json(
@@ -94,6 +96,13 @@ export async function GET(request: NextRequest) {
           ok: false,
           error: "conversationId, guestSessionId and accessToken are required.",
         },
+        { status: 400 }
+      );
+    }
+
+    if (!cursorResult.ok) {
+      return NextResponse.json(
+        { ok: false, error: "A valid beforeAt and beforeId cursor is required." },
         { status: 400 }
       );
     }
@@ -116,13 +125,18 @@ export async function GET(request: NextRequest) {
 
     await processConversationAutoReply(supabase, conversation.id);
 
-    const { data: messages, error: messagesError } = await supabase
+    let messagesQuery = supabase
       .from("support_messages")
       .select("id, sender_role, body, created_at")
       .eq("conversation_id", conversationId)
       .order("created_at", { ascending: false })
-      .order("id", { ascending: false })
-      .limit(limit);
+      .order("id", { ascending: false });
+
+    if (cursorResult.cursor) {
+      messagesQuery = messagesQuery.or(supportMessageBeforeFilter(cursorResult.cursor));
+    }
+
+    const { data: messages, error: messagesError } = await messagesQuery.limit(limit + 1);
 
     if (messagesError) {
       throw messagesError;
@@ -138,7 +152,8 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const nextMessages = [...(messages || [])].reverse();
+    const hasMore = (messages || []).length > limit;
+    const nextMessages = (messages || []).slice(0, limit).reverse();
 
     return NextResponse.json({
       ok: true,
@@ -148,7 +163,7 @@ export async function GET(request: NextRequest) {
         body: item.body,
         createdAt: item.created_at,
       })),
-      hasMore: (messages || []).length >= limit,
+      hasMore,
     });
   } catch (error) {
     return NextResponse.json(

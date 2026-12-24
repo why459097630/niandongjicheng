@@ -112,17 +112,18 @@ export default function AdminChatPanel() {
   const messageRequestConversationRef = useRef("");
   const messageAbortRef = useRef<AbortController | null>(null);
   const activeConversationIdRef = useRef("");
+  const hasLoadedOlderRef = useRef(false);
   const previousMessageCountRef = useRef(0);
   const shouldStickToBottomRef = useRef(true);
   const forceScrollRef = useRef(false);
-  const lastSentRef = useRef<{ body: string; at: number } | null>(null);
+  const sendingRef = useRef(false);
 
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [selectedConversationId, setSelectedConversationId] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
   const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
-  const [reply, setReply] = useState("");
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [search, setSearch] = useState("");
   const [conversationFilter, setConversationFilter] = useState<ConversationFilter>("all");
   const [loadingList, setLoadingList] = useState(true);
@@ -139,6 +140,8 @@ export default function AdminChatPanel() {
   const [autoReplySaving, setAutoReplySaving] = useState(false);
   const [autoReplyNotice, setAutoReplyNotice] = useState("");
   const [autoReplyError, setAutoReplyError] = useState<string | null>(null);
+
+  const reply = selectedConversationId ? replyDrafts[selectedConversationId] || "" : "";
 
   const selectedConversation = useMemo(
     () => conversations.find((item) => item.id === selectedConversationId) || null,
@@ -230,7 +233,7 @@ export default function AdminChatPanel() {
       older?: boolean;
     }
   ) => {
-    if (!conversationId) return;
+    if (!conversationId || activeConversationIdRef.current !== conversationId) return;
     if (messageRequestConversationRef.current === conversationId && !options?.forceReload) return;
 
     messageAbortRef.current?.abort();
@@ -245,9 +248,7 @@ export default function AdminChatPanel() {
       if (options?.showLoading) {
         setLoadingMessages(true);
       }
-      if (options?.older) {
-        setLoadingOlderMessages(true);
-      }
+      setLoadingOlderMessages(!!options?.older);
 
       const markRead = options?.markRead ? "1" : "0";
       const before = options?.before
@@ -304,7 +305,12 @@ export default function AdminChatPanel() {
           return [...previouslyLoadedOlder, ...nextMessages];
         });
       }
-      setHasMoreMessages(!!json.hasMore);
+      if (options?.older) {
+        hasLoadedOlderRef.current = true;
+        setHasMoreMessages(!!json.hasMore);
+      } else if (!hasLoadedOlderRef.current) {
+        setHasMoreMessages(!!json.hasMore);
+      }
 
       if (options?.markRead) {
         setConversations((prev) =>
@@ -444,6 +450,8 @@ export default function AdminChatPanel() {
 
   useEffect(() => {
     activeConversationIdRef.current = selectedConversationId;
+    hasLoadedOlderRef.current = false;
+    setMessageError(null);
 
     if (
       messageRequestConversationRef.current &&
@@ -516,31 +524,20 @@ export default function AdminChatPanel() {
 
   const handleReply = async () => {
     const nextBody = reply.trim();
+    const targetConversationId = selectedConversationId;
+    const submittedDraft = reply;
 
-    if (!selectedConversationId || !nextBody || sending) return;
+    if (!targetConversationId || !nextBody || sendingRef.current) return;
 
     if (nextBody.length > MAX_ADMIN_REPLY_LENGTH) {
       setMessageError(`回复内容不能超过 ${MAX_ADMIN_REPLY_LENGTH} 个字符。`);
       return;
     }
 
-    const now = Date.now();
-    const lastSent = lastSentRef.current;
-
-    if (lastSent && lastSent.body === nextBody && now - lastSent.at < 1200) {
-      return;
-    }
-
     try {
+      sendingRef.current = true;
       setSending(true);
       setMessageError(null);
-
-      lastSentRef.current = {
-        body: nextBody,
-        at: now,
-      };
-
-      forceScrollRef.current = true;
 
       const response = await fetch("/api/chat/admin/reply", {
         method: "POST",
@@ -548,7 +545,7 @@ export default function AdminChatPanel() {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          conversationId: selectedConversationId,
+          conversationId: targetConversationId,
           body: nextBody,
         }),
       });
@@ -559,19 +556,32 @@ export default function AdminChatPanel() {
         throw new Error(json.error || "Failed to send reply.");
       }
 
-      setReply("");
+      if (json.duplicateSkipped) {
+        throw new Error("该回复最近已发送，未重复发送。");
+      }
 
-      await Promise.all([
-        loadConversations(true),
-        loadMessages(selectedConversationId, {
+      setReplyDrafts((current) =>
+        current[targetConversationId] === submittedDraft
+          ? { ...current, [targetConversationId]: "" }
+          : current
+      );
+
+      const refreshes: Promise<unknown>[] = [loadConversations(true)];
+      if (activeConversationIdRef.current === targetConversationId) {
+        forceScrollRef.current = true;
+        refreshes.push(loadMessages(targetConversationId, {
           markRead: true,
           forceScroll: true,
           forceReload: true,
-        }),
-      ]);
+        }));
+      }
+      await Promise.all(refreshes);
     } catch (error) {
-      setMessageError(error instanceof Error ? error.message : "Failed to send reply.");
+      if (activeConversationIdRef.current === targetConversationId) {
+        setMessageError(error instanceof Error ? error.message : "Failed to send reply.");
+      }
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   };
@@ -705,6 +715,7 @@ export default function AdminChatPanel() {
                       key={conversation.id}
                       type="button"
                       onClick={() => {
+                        activeConversationIdRef.current = conversation.id;
                         setSelectedConversationId(conversation.id);
                         forceScrollRef.current = true;
                       }}
@@ -918,7 +929,7 @@ export default function AdminChatPanel() {
             )}
 
             {messageError ? (
-              <div className="mt-4 rounded-[18px] border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+              <div role="alert" className="mt-4 rounded-[18px] border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
                 {messageError}
               </div>
             ) : null}
@@ -928,7 +939,11 @@ export default function AdminChatPanel() {
             <div className="relative">
               <textarea
                 value={reply}
-                onChange={(event) => setReply(event.target.value.slice(0, MAX_ADMIN_REPLY_LENGTH))}
+                onChange={(event) => {
+                  if (!selectedConversationId) return;
+                  const value = event.target.value.slice(0, MAX_ADMIN_REPLY_LENGTH);
+                  setReplyDrafts((current) => ({ ...current, [selectedConversationId]: value }));
+                }}
                 placeholder={
                   selectedConversation?.status === "closed"
                     ? "该会话已关闭..."
@@ -950,6 +965,7 @@ export default function AdminChatPanel() {
               <button
                 type="button"
                 onClick={handleReply}
+                aria-label="Send customer support reply"
                 disabled={
                   !selectedConversationId ||
                   !reply.trim() ||
