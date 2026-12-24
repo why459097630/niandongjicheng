@@ -111,7 +111,7 @@ export default function FloatingChatWidget() {
   const previousMessageCountRef = useRef(0);
   const shouldStickToBottomRef = useRef(true);
   const forceScrollRef = useRef(false);
-  const lastSentRef = useRef<{ body: string; at: number } | null>(null);
+  const sendingRef = useRef(false);
 
   const [isOpen, setIsOpen] = useState(false);
   const [contactInfoOpen, setContactInfoOpen] = useState(false);
@@ -237,15 +237,18 @@ export default function FloatingChatWidget() {
     bottomRef.current?.scrollIntoView({ behavior });
   };
 
-  const refreshConversationSummary = async () => {
-    if (!guestSessionId || summaryPollingRef.current) return;
+  const refreshConversationSummary = async (
+    targetGuestSessionId = guestSessionId,
+    targetAccessToken = guestAccessToken
+  ) => {
+    if (!targetGuestSessionId || summaryPollingRef.current) return;
 
     try {
       summaryPollingRef.current = true;
 
       const query = new URLSearchParams({
-        guestSessionId,
-        accessToken: guestAccessToken || "",
+        guestSessionId: targetGuestSessionId,
+        accessToken: targetAccessToken || "",
       });
 
       const response = await fetch(`/api/chat/conversation?${query.toString()}`, {
@@ -264,7 +267,7 @@ export default function FloatingChatWidget() {
       setConversationId(json.conversation.id);
       setUnreadCount(json.conversation.userUnreadCount || 0);
 
-      if (json.conversation.guestSessionId && json.conversation.guestSessionId !== guestSessionId) {
+      if (json.conversation.guestSessionId && json.conversation.guestSessionId !== targetGuestSessionId) {
         syncGuestSessionId(json.conversation.guestSessionId);
       }
 
@@ -292,9 +295,11 @@ export default function FloatingChatWidget() {
     options?: {
       markRead?: boolean;
       forceScroll?: boolean;
+      accessToken?: string;
     }
   ) => {
-    if (messagePollingRef.current || !guestAccessToken) return;
+    const targetAccessToken = options?.accessToken || guestAccessToken;
+    if (messagePollingRef.current || !targetAccessToken) return;
 
     try {
       messagePollingRef.current = true;
@@ -303,7 +308,7 @@ export default function FloatingChatWidget() {
       const query = new URLSearchParams({
         conversationId: targetConversationId,
         guestSessionId: targetGuestSessionId,
-        accessToken: guestAccessToken,
+        accessToken: targetAccessToken,
         markRead,
         limit: String(CHAT_MESSAGE_LIMIT),
       });
@@ -395,9 +400,10 @@ export default function FloatingChatWidget() {
       await loadMessages(json.conversation.id, json.conversation.guestSessionId, {
         markRead: document.visibilityState === "visible",
         forceScroll: true,
+        accessToken: json.conversation.accessToken,
       });
 
-      await refreshConversationSummary();
+      await refreshConversationSummary(json.conversation.guestSessionId, json.conversation.accessToken);
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : "Failed to start support chat.");
     } finally {
@@ -469,28 +475,17 @@ export default function FloatingChatWidget() {
   const handleSend = async () => {
     const nextBody = draft.trim();
 
-    if (!nextBody || !conversationId || !guestSessionId || !guestAccessToken || sending) return;
+    if (!nextBody || !conversationId || !guestSessionId || !guestAccessToken || sendingRef.current) return;
 
     if (nextBody.length > MAX_CHAT_MESSAGE_LENGTH) {
       setLoadError(`Message must be under ${MAX_CHAT_MESSAGE_LENGTH} characters.`);
       return;
     }
 
-    const now = Date.now();
-    const lastSent = lastSentRef.current;
-
-    if (lastSent && lastSent.body === nextBody && now - lastSent.at < 1200) {
-      return;
-    }
-
     try {
+      sendingRef.current = true;
       setSending(true);
       setLoadError(null);
-
-      lastSentRef.current = {
-        body: nextBody,
-        at: now,
-      };
 
       await saveContactInfo();
 
@@ -515,6 +510,10 @@ export default function FloatingChatWidget() {
         throw new Error(json.error || "Failed to send message.");
       }
 
+      if (json.duplicateSkipped) {
+        throw new Error("This message was recently sent. It wasn't sent again.");
+      }
+
       setDraft("");
 
       await loadMessages(conversationId, guestSessionId, {
@@ -526,6 +525,7 @@ export default function FloatingChatWidget() {
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : "Failed to send message.");
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   };
@@ -680,7 +680,7 @@ export default function FloatingChatWidget() {
                 </div>
 
                 {loadError ? (
-                  <div className="px-5 pb-2 text-xs text-rose-600">{loadError}</div>
+                  <div role="alert" className="px-5 pb-2 text-xs text-rose-600">{loadError}</div>
                 ) : null}
 
                 <div className="border-t border-white/60 bg-[linear-gradient(180deg,rgba(255,255,255,0.34),rgba(255,255,255,0.46))] px-5 py-4">
@@ -697,6 +697,7 @@ export default function FloatingChatWidget() {
                     <button
                       type="button"
                       onClick={handleSend}
+                      aria-label="Send message"
                       disabled={sending || bootstrapping || !conversationId || !draft.trim()}
                       className="absolute bottom-3 right-3 inline-flex h-11 w-11 items-center justify-center rounded-[15px] bg-gradient-to-br from-fuchsia-500 via-purple-600 to-indigo-600 text-white shadow-[0_14px_32px_rgba(168,85,247,0.32)] transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.02] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
                     >

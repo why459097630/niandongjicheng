@@ -206,16 +206,6 @@ export async function POST(request: Request) {
       );
     }
 
-    if (conversation.status === "closed") {
-      return NextResponse.json(
-        {
-          ok: false,
-          error: "This conversation is closed.",
-        },
-        { status: 409 }
-      );
-    }
-
     const { data: latestUserMessage, error: latestError } = await supabase
       .from("support_messages")
       .select("body, created_at")
@@ -230,7 +220,7 @@ export async function POST(request: Request) {
       throw latestError;
     }
 
-    if (latestUserMessage) {
+    if (conversation.status === "open" && latestUserMessage) {
       const latestAt = new Date(latestUserMessage.created_at).getTime();
       const nowAt = Date.now();
 

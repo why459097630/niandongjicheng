@@ -1,13 +1,15 @@
 import crypto from "node:crypto";
 
-const GUEST_CHAT_SECRET =
-  process.env.GUEST_CHAT_SECRET?.trim() ||
-  process.env.ADMIN_EMAIL_ALLOWLIST?.trim() ||
-  process.env.APP_CLOUD_SUPABASE_SECRET_KEY?.trim() ||
-  "ndjc_guest_chat_secret";
-
 function signPayload(payload: string) {
-  return crypto.createHmac("sha256", GUEST_CHAT_SECRET).update(payload).digest("base64url");
+  const secret =
+    process.env.GUEST_CHAT_SECRET?.trim() ||
+    process.env.WEB_SUPABASE_SERVICE_ROLE_KEY?.trim();
+
+  if (!secret) {
+    throw new Error("Guest chat signing secret is not configured.");
+  }
+
+  return crypto.createHmac("sha256", secret).update(payload).digest("base64url");
 }
 
 export function createGuestAccessToken(conversationId: string, guestSessionId: string) {
@@ -52,10 +54,10 @@ export function verifyGuestAccessToken(
   const payload = `${tokenConversationId}.${tokenGuestSessionId}`;
   const expectedSignature = signPayload(payload);
 
-  return crypto.timingSafeEqual(
-    Buffer.from(signature),
-    Buffer.from(expectedSignature)
-  );
+  const actual = Buffer.from(signature);
+  const expected = Buffer.from(expectedSignature);
+
+  return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
 }
 
 export function parseGuestAccessToken(token: string) {
