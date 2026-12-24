@@ -1,0 +1,78 @@
+import { test, expect, type Page } from "@playwright/test";
+import type { AdminPaymentOrder } from "../../lib/payments/adminOrders";
+
+const base: AdminPaymentOrder = {
+  id: "11111111-1111-4111-8111-111111111111", order_kind: "renew_cloud", user_id: "user_1",
+  run_id: null, store_id: "store_000001", renew_id: "30d", price_id: "paypal:renew_cloud:30d",
+  stripe_session_id: "ORDER1", stripe_payment_intent_id: "CAPTURE1", status: "manual_review_required",
+  compensation_status: "manual_review_required", compensation_note: null, amount_total: 4900, currency: "usd",
+  paid_at: "2026-12-01T10:00:00Z", created_at: "2026-12-01T09:00:00Z", updated_at: "2026-12-01T10:00:00Z",
+  processed_at: null, retry_count: 3, manual_retry_count: 0, next_retry_at: null, last_retry_at: null,
+  error: "Cloud unavailable", refund_reason: null, refunded_at: null, refund_started_at: null,
+  provider_refund_id: null, provider_refund_status: null, stripe_refund_id: null,
+  renewal_applied_at: null, build_started_at: null,
+};
+
+async function setup(page: Page) {
+  let order = { ...base };
+  const actions: string[] = [];
+  await page.route("**/api/admin/access", route => route.fulfill({ json: { ok: true, isAdmin: true } }));
+  await page.route("**/api/admin/orders?*", async route => {
+    const url = new URL(route.request().url());
+    const status = url.searchParams.get("status");
+    const category = order.status === "refunded" ? "refunded" : order.status === "refund_pending" ? "refund_pending" : "review";
+    const items = status === "all" || status === category ? [order] : [];
+    await route.fulfill({ json: { ok: true, items, total: items.length, pageSize: 20,
+      stats: { processing: 0, review: category === "review" ? 1 : 0,
+        refund_pending: category === "refund_pending" ? 1 : 0, refunded: category === "refunded" ? 1 : 0 } } });
+  });
+  await page.route("**/api/admin/orders/refund", async route => {
+    const body = route.request().postDataJSON();
+    actions.push(body.action);
+    if (body.action === "start") {
+      expect(body.reason).toBe("Duplicate payment");
+      order = { ...order, status: "refund_pending", provider_refund_id: "REFUND1", provider_refund_status: "PENDING" };
+      await route.fulfill({ json: { ok: true, status: "refund_pending" } });
+    } else {
+      order = { ...order, status: "refunded", provider_refund_status: "COMPLETED" };
+      await route.fulfill({ json: { ok: true, status: "refunded" } });
+    }
+  });
+  await page.route("**/api/admin/orders/retry", async route => {
+    actions.push("retry");
+    await route.fulfill({ json: { ok: true, status: "processed" } });
+  });
+  await page.goto("/admin");
+  await page.getByRole("button", { name: "支付处理" }).click();
+  return actions;
+}
+
+test("支付记录显示详情并完成退款确认与状态查询", async ({ page }) => {
+  const actions = await setup(page);
+  await expect(page.getByText("PayPal", { exact: true })).toBeVisible();
+  await page.getByText("查看订单详情").click();
+  await expect(page.getByText("Cloud unavailable")).toBeVisible();
+  await page.getByRole("button", { name: "申请退款" }).click();
+  await expect(page.getByRole("button", { name: "确认退款" })).toBeDisabled();
+  await page.getByRole("textbox", { name: "退款原因" }).fill("Duplicate payment");
+  await page.getByRole("button", { name: "确认退款" }).click();
+  await expect(page.getByRole("button", { name: "查询退款状态" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "申请退款" })).toHaveCount(0);
+  await page.getByRole("button", { name: "查询退款状态" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "退款已完成" })).toBeVisible();
+  expect(actions).toEqual(["start", "reconcile"]);
+});
+
+test("筛选、重试和错误反馈", async ({ page }) => {
+  const actions = await setup(page);
+  await page.getByRole("button", { name: "已退款", exact: true }).click();
+  await expect(page.getByText("当前筛选下暂无记录。")).toBeVisible();
+  await page.getByRole("button", { name: "全部", exact: true }).click();
+  await page.getByRole("button", { name: "重试处理" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "订单处理完成" })).toBeVisible();
+  expect(actions).toEqual(["retry"]);
+  await page.unroute("**/api/admin/orders?*");
+  await page.route("**/api/admin/orders?*", route => route.fulfill({ status: 500, json: { ok: false, error: "订单查询失败" } }));
+  await page.getByRole("button", { name: "刷新" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "订单查询失败" })).toBeVisible();
+});

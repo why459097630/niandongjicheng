@@ -7,7 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test:cloud-renewal:e2e": "playwright test"
+    "test:cloud-renewal:e2e": "playwright test",
+    "test:payments:sql": "node --test tests/sql/payment-refund-guard.test.mjs",
+    "test:payments:e2e": "playwright test tests/browser/admin-payment-processing.spec.ts tests/browser/payment-policy.spec.ts tests/browser/payment-refund-flow.spec.ts"
   },
   "dependencies": {
     "@fontsource/inter": "^5.2.8",
@@ -25,6 +27,7 @@
     "stripe": "^22.0.1"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.4",
     "@playwright/test": "1.66.1",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",

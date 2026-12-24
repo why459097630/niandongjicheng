@@ -1,52 +1,27 @@
+import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { runAutoCompensation } from "@/lib/stripe/compensation";
+import { recoverPayments } from "@/lib/payments/recovery";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
-function getAllowedSecret(): string {
-  return (
-    (process.env.CRON_SECRET || "").trim() ||
-    (process.env.STRIPE_COMPENSATION_CRON_SECRET || "").trim()
-  );
-}
-
-function isAuthorized(request: NextRequest): boolean {
-  const allowedSecret = getAllowedSecret();
-
-  if (!allowedSecret) {
-    return false;
-  }
-
-  const authHeader = (request.headers.get("authorization") || "").trim();
-  const expectedAuth = `Bearer ${allowedSecret}`;
-
-  return authHeader === expectedAuth;
+function authorized(request: NextRequest): boolean {
+  const header = request.headers.get("authorization") || "";
+  const secrets = [process.env.PAYMENT_WORKER_SECRET, process.env.CRON_SECRET,
+    process.env.STRIPE_COMPENSATION_CRON_SECRET].map(value => value?.trim()).filter(Boolean);
+  return secrets.some(secret => {
+    const expected = Buffer.from("Bearer " + secret);
+    const actual = Buffer.from(header);
+    return expected.length === actual.length && timingSafeEqual(expected, actual);
+  });
 }
 
 export async function GET(request: NextRequest) {
+  if (!authorized(request)) return NextResponse.json({ ok: false }, { status: 401 });
   try {
-    if (!isAuthorized(request)) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error: "Unauthorized.",
-        },
-        { status: 401 },
-      );
-    }
-
-    const result = await runAutoCompensation(20);
-
-    return NextResponse.json(result);
+    return NextResponse.json({ ok: true, result: await recoverPayments() });
   } catch (error) {
-    console.error("NDJC auto compensation error", error);
-
-    return NextResponse.json(
-      {
-        ok: false,
-        error: error instanceof Error ? error.message : "Auto compensation failed.",
-      },
-      { status: 500 },
-    );
+    console.error("Payment recovery failed", error);
+    return NextResponse.json({ ok: false, error: "Payment recovery failed." }, { status: 500 });
   }
 }

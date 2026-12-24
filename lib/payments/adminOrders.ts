@@ -1,0 +1,33 @@
+export const orderCategories = ["processing", "review", "refund_pending", "refunded"] as const;
+export type OrderCategory = typeof orderCategories[number];
+export type OrderFilter = OrderCategory | "all";
+
+export const categoryQueries: Record<OrderFilter, string> = {
+  all: "status.in.(paid,processing,failed,manual_review_required,refund_pending,refunded)",
+  processing: "status.in.(paid,processing),and(status.eq.failed,compensation_status.in.(pending_retry,retrying))",
+  review: "status.eq.manual_review_required,and(status.eq.failed,compensation_status.not.in.(pending_retry,retrying))",
+  refund_pending: "status.eq.refund_pending",
+  refunded: "status.eq.refunded",
+};
+
+export function getOrderCategory(order: { status: string; compensation_status?: string | null }): OrderCategory {
+  if (order.status === "refunded") return "refunded";
+  if (order.status === "refund_pending") return "refund_pending";
+  if (order.status === "manual_review_required" ||
+      (order.status === "failed" && !["pending_retry", "retrying"].includes(order.compensation_status || ""))) return "review";
+  return "processing";
+}
+
+export type AdminPaymentOrder = {
+  id: string; order_kind: string; user_id: string; run_id: string | null;
+  store_id: string | null; renew_id: string | null; price_id: string | null;
+  stripe_session_id: string | null; stripe_payment_intent_id: string | null;
+  status: string; compensation_status: string | null; compensation_note: string | null;
+  amount_total: number | null; currency: string | null; paid_at: string | null;
+  created_at: string; updated_at: string; processed_at: string | null;
+  retry_count: number | null; manual_retry_count: number | null; next_retry_at: string | null;
+  last_retry_at: string | null; error: string | null; refund_reason: string | null;
+  refunded_at: string | null; refund_started_at: string | null; provider_refund_id: string | null;
+  provider_refund_status: string | null; stripe_refund_id: string | null;
+  renewal_applied_at: string | null; build_started_at: string | null;
+};

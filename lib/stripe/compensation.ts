@@ -1,4 +1,3 @@
-import Stripe from "stripe";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { provisionStore } from "@/lib/build/provisionStore";
 import { startPwaGeneration } from "@/lib/pwa/startPwaGeneration";
@@ -49,10 +48,6 @@ function getServiceSupabase() {
       autoRefreshToken: false,
     },
   });
-}
-
-function getStripeClient() {
-  return new Stripe(getRequiredEnv("STRIPE_SECRET_KEY"));
 }
 
 function getAppCloudSupabase() {
@@ -170,7 +165,10 @@ async function claimOrderForAutoRetry(
     .eq("id", order.id)
     .eq("status", "failed")
     .eq("compensation_status", "pending_retry")
+    .or(`next_retry_at.is.null,next_retry_at.lte.${new Date().toISOString()}`)
     .is("processed_at", null)
+    .is("refund_started_at", null)
+    .is("provider_refund_id", null)
     .select("*")
     .maybeSingle();
 
@@ -207,6 +205,9 @@ async function claimOrderForManualRetry(
     .eq("id", order.id)
     .in("status", ["failed", "manual_review_required"])
     .is("processed_at", null)
+    .not("paid_at", "is", null)
+    .is("refund_started_at", null)
+    .is("provider_refund_id", null)
     .select("*")
     .maybeSingle();
 
@@ -595,6 +596,7 @@ export async function listOrdersNeedingAutoCompensation(
     .select("*")
     .eq("status", "failed")
     .eq("compensation_status", "pending_retry")
+    .or(`next_retry_at.is.null,next_retry_at.lte.${new Date().toISOString()}`)
     .order("next_retry_at", { ascending: true })
     .limit(limit);
 
@@ -622,150 +624,5 @@ export async function runAutoCompensation(limit = 20) {
     ok: true,
     picked: dueOrders.length,
     results,
-  };
-}
-
-export async function refundStripeOrder(
-  orderId: string,
-  reason: string,
-): Promise<OrderProcessResult & { refundId?: string | null }> {
-  const order = await getOrderById(orderId);
-
-  if (!order) {
-    return {
-      ok: false,
-      orderId,
-      status: "skipped",
-      error: "Order not found.",
-      refundId: null,
-    };
-  }
-
-  if (order.status === "refunded") {
-    return {
-      ok: true,
-      orderId: order.id,
-      status: "refunded",
-      refundId: order.stripe_refund_id || null,
-    };
-  }
-
-  if (order.status === "processed") {
-    return {
-      ok: false,
-      orderId: order.id,
-      status: "skipped",
-      error: "Processed orders cannot be refunded automatically.",
-      refundId: null,
-    };
-  }
-
-  if (!order.stripe_payment_intent_id) {
-    return {
-      ok: false,
-      orderId: order.id,
-      status: "skipped",
-      error: "stripe_payment_intent_id is missing.",
-      refundId: null,
-    };
-  }
-
-  if (order.renewal_applied_at) {
-    return {
-      ok: false,
-      orderId: order.id,
-      status: "skipped",
-      error: "Renewal has already been applied. Refund is blocked.",
-      refundId: null,
-    };
-  }
-
-  if (order.order_kind === "generate_app" && order.run_id) {
-    const supabase = getServiceSupabase();
-    const existingRecord = await getBuildRecordByRunId(supabase, order.run_id);
-
-    if (
-      existingRecord &&
-      (existingRecord.status === "queued" ||
-        existingRecord.status === "running" ||
-        existingRecord.status === "success")
-    ) {
-      return {
-        ok: false,
-        orderId: order.id,
-        status: "skipped",
-        error: "Build has already started or completed. Refund is blocked.",
-        refundId: null,
-      };
-    }
-  }
-
-  await patchOrder(order.id, {
-    status: "refund_pending",
-    compensation_status: "refund_pending",
-    compensation_note: reason || "Refund requested by admin.",
-    refund_reason: reason || "Refund requested by admin.",
-  });
-
-  const supabase = getServiceSupabase();
-
-  await insertOperationLog(supabase, {
-    userId: order.user_id,
-    runId: order.run_id,
-    eventName: "payment_refund_started",
-    pagePath: "/api/admin/orders/refund",
-    metadata: {
-      orderId: order.id,
-      orderKind: order.order_kind,
-      runId: order.run_id,
-      storeId: order.store_id,
-      renewId: order.renew_id,
-      reason: reason || "Refund requested by admin.",
-    },
-  }).catch(() => null);
-
-  const stripe = getStripeClient();
-  const refund = await stripe.refunds.create({
-    payment_intent: order.stripe_payment_intent_id,
-    metadata: {
-      orderId: order.id,
-      orderKind: order.order_kind,
-      runId: order.run_id || "",
-      storeId: order.store_id || "",
-      renewId: order.renew_id || "",
-    },
-  });
-
-  await patchOrder(order.id, {
-    status: "refunded",
-    compensation_status: "refunded",
-    compensation_note: "Refund completed.",
-    refunded_at: new Date().toISOString(),
-    stripe_refund_id: refund.id,
-    next_retry_at: null,
-    error: null,
-  });
-
-  await insertOperationLog(supabase, {
-    userId: order.user_id,
-    runId: order.run_id,
-    eventName: "payment_refunded",
-    pagePath: "/api/admin/orders/refund",
-    metadata: {
-      orderId: order.id,
-      orderKind: order.order_kind,
-      runId: order.run_id,
-      storeId: order.store_id,
-      renewId: order.renew_id,
-      refundId: refund.id,
-      reason: reason || "Refund requested by admin.",
-    },
-  }).catch(() => null);
-
-  return {
-    ok: true,
-    orderId: order.id,
-    status: "refunded",
-    refundId: refund.id,
   };
 }

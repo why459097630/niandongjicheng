@@ -70,7 +70,7 @@ function getRequiredEnv(name: string): string {
   return value;
 }
 
-function getPayPalBaseUrl(): string {
+export function getPayPalBaseUrl(): string {
   const mode = (process.env.PAYPAL_MODE || "sandbox").trim().toLowerCase();
 
   if (mode === "live") {

@@ -69,6 +69,9 @@ export type StripeOrderRecord = {
   refunded_at: string | null;
   refund_reason: string | null;
   stripe_refund_id: string | null;
+  refund_started_at?: string | null;
+  provider_refund_id?: string | null;
+  provider_refund_status?: string | null;
   renewal_applied_at: string | null;
   build_started_at: string | null;
   created_at: string;
@@ -255,7 +258,9 @@ export async function syncOrderCheckoutSnapshot(input: {
   const { error } = await supabase
     .from("web_stripe_orders")
     .update(patch)
-    .eq("id", input.orderId);
+    .eq("id", input.orderId)
+    .in("status", ["created", "checkout_created"])
+    .is("paid_at", null);
 
   if (error) {
     throw new Error(error.message);
@@ -409,7 +414,7 @@ export async function markOrderPaidBySession(input: {
       error: null,
     })
     .eq("id", existing.id)
-    .in("status", ["created", "checkout_created", "failed"])
+    .in("status", ["created", "checkout_created"])
     .select("*")
     .maybeSingle();
 

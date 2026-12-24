@@ -1,0 +1,51 @@
+import { createAdminClient } from "@/lib/supabase/admin";
+import { processStripeOrderById, runAutoCompensation } from "@/lib/stripe/compensation";
+import { markOrderPaidBySession } from "@/lib/stripe/orders";
+import { reconcileRefund } from "@/lib/payments/refundService";
+
+export async function recoverPayments() {
+  const db = createAdminClient();
+  const cutoff = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+  // An interrupted worker may have applied an external operation. Require review.
+  const { data: stale, error: staleError } = await db.from("web_stripe_orders")
+    .select("id,updated_at").eq("status", "processing").lt("updated_at", cutoff)
+    .order("updated_at").limit(10);
+  if (staleError) throw new Error(staleError.message);
+  for (const order of stale || []) {
+    const { error } = await db.from("web_stripe_orders").update({
+      status: "manual_review_required", compensation_status: "manual_review_required",
+      manual_review_required_at: new Date().toISOString(), next_retry_at: null,
+      compensation_note: "处理超时，请核对已发放的权益后再操作。",
+    }).eq("id", order.id).eq("status", "processing").eq("updated_at", order.updated_at);
+    if (error) throw new Error(error.message);
+  }
+  const paidCutoff = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+  // Recover a verified payment snapshot saved before the status transition.
+  const { data: snapshots, error: snapshotError } = await db.from("web_stripe_orders")
+    .select("stripe_session_id,stripe_payment_intent_id,stripe_event_id,paid_at")
+    .in("status", ["created", "checkout_created"]).not("paid_at", "is", null)
+    .not("stripe_session_id", "is", null).not("stripe_payment_intent_id", "is", null)
+    .lt("paid_at", paidCutoff).order("paid_at").limit(3);
+  if (snapshotError) throw new Error(snapshotError.message);
+  for (const order of snapshots || []) {
+    await markOrderPaidBySession({
+      stripeSessionId: order.stripe_session_id, stripePaymentIntentId: order.stripe_payment_intent_id,
+      stripeEventId: order.stripe_event_id, paidAt: order.paid_at,
+    });
+  }
+  const { data: paid, error: paidError } = await db.from("web_stripe_orders")
+    .select("id").eq("status", "paid").lt("updated_at", paidCutoff).order("updated_at").limit(3);
+  if (paidError) throw new Error(paidError.message);
+  for (const order of paid || []) await processStripeOrderById(order.id, "initial");
+
+  const retry = await runAutoCompensation(3);
+  const replayCutoff = new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString();
+  const { data: refunds, error: refundError } = await db.from("web_stripe_orders").select("id")
+    .eq("status", "refund_pending")
+    .or(`provider_refund_id.not.is.null,stripe_refund_id.not.is.null,refund_started_at.gte.${replayCutoff}`)
+    .or("provider_refund_status.is.null,provider_refund_status.not.in.(failed,canceled,cancelled,denied,amount_mismatch)")
+    .order("updated_at").limit(3);
+  if (refundError) throw new Error(refundError.message);
+  for (const order of refunds || []) await reconcileRefund(order.id);
+  return { stale: stale?.length || 0, snapshots: snapshots?.length || 0, paid: paid?.length || 0, retries: retry.picked, refunds: refunds?.length || 0 };
+}
