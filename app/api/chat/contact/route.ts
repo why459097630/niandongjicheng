@@ -34,6 +34,11 @@ export async function POST(request: Request) {
     const submittedEmail = body.userEmail?.trim() || null;
     const submittedName = normalizeName(body.userName || null);
 
+    if ((submittedEmail && (submittedEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(submittedEmail))) ||
+        (submittedName && submittedName.length > 120)) {
+      return NextResponse.json({ ok: false, error: "联系资料格式无效。" }, { status: 400 });
+    }
+
     if (!conversationId && !guestSessionId) {
       return NextResponse.json(
         {
@@ -119,8 +124,9 @@ export async function POST(request: Request) {
 
     const now = new Date().toISOString();
     const nextUserId = conversation.user_id || user?.id || null;
-    const nextUserEmail = user?.email || conversation.user_email || submittedEmail;
+    const nextUserEmail = user?.email || submittedEmail || conversation.user_email;
     const nextUserName =
+      (!user?.id ? submittedName : null) ||
       conversation.user_name ||
       submittedName ||
       (nextUserEmail ? nextUserEmail.split("@")[0] || null : null);

@@ -50,7 +50,7 @@ export default function AdminHome() {
       </nav>
       {(tab === "overview" || tab === "merchants") && <AdminBusinessDashboard view={tab} onOpenMerchants={() => setTab("merchants")} />}
       {tab === "orders" && <AdminOrdersPanel />}
-      {tab === "chat" && <section className="rounded-[28px] border border-white/70 bg-white/80 p-3 shadow-[0_18px_50px_rgba(15,23,42,0.06)] backdrop-blur-xl md:p-4"><AdminChatPanel /></section>}
+      {tab === "chat" && <AdminChatPanel />}
     </div>
   </main>;
 }

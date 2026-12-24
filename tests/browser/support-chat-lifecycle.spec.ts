@@ -1,3 +1,4 @@
+import { openFirstSupportConversation } from "../fixtures/support-ui";
 import { test, expect, type BrowserContext } from "@playwright/test";
 
 const id = "22222222-2222-4222-8222-222222222222";
@@ -70,6 +71,7 @@ test("访客与管理员完成发送、回复、关闭及重新发言", async ({
   const admin = await context.newPage();
   await admin.goto("/admin");
   await admin.getByRole("button", { name: "客服聊天" }).click();
+  await openFirstSupportConversation(admin);
   await expect(admin.getByText("How do I renew?", { exact: true }).last()).toBeVisible();
   const reply = admin.getByRole("textbox", { name: "客服回复" });
   await reply.fill("Open cloud renewal.");
@@ -86,6 +88,7 @@ test("访客与管理员完成发送、回复、关闭及重新发言", async ({
   await expect.poll(() => support.getStatus()).toBe("open");
   await admin.reload();
   await admin.getByRole("button", { name: "客服聊天" }).click();
+  await openFirstSupportConversation(admin);
   await expect(admin.getByText("One more question", { exact: true }).last()).toBeVisible();
   await expect(admin.getByRole("button", { name: "关闭会话" })).toBeVisible();
   expect(support.messages.map(message => message.senderRole)).toEqual(["user", "admin", "user"]);
@@ -109,6 +112,7 @@ test("发送失败保留访客与管理员草稿，重试后成功", async ({ pa
   const admin = await context.newPage();
   await admin.goto("/admin");
   await admin.getByRole("button", { name: "客服聊天" }).click();
+  await openFirstSupportConversation(admin);
   const reply = admin.getByRole("textbox", { name: "客服回复" });
   await reply.fill("Retry this reply");
   support.failReply();

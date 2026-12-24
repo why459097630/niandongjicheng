@@ -1,3 +1,4 @@
+import { openFirstSupportConversation, showSupportList } from "../fixtures/support-ui";
 import { test, expect } from "@playwright/test";
 
 const conversationId = "22222222-2222-4222-8222-222222222222";
@@ -83,6 +84,7 @@ test("Admin 收件箱支持查看、回复、历史分页和关闭会话", async
   await page.goto("/admin");
   await page.getByRole("button", { name: "客服聊天" }).click();
   await expect(page.getByRole("button", { name: /visitor@example.com/ })).toBeVisible();
+  await openFirstSupportConversation(page);
   await expect(page.getByText("Need help", { exact: true }).last()).toBeVisible();
 
   await page.getByPlaceholder("写回复内容...").fill("We can help");
@@ -99,6 +101,7 @@ test("Admin 收件箱支持查看、回复、历史分页和关闭会话", async
   await page.getByRole("button", { name: "重新打开" }).click();
   await expect(page.getByRole("button", { name: "关闭会话" })).toBeVisible();
 
+  await showSupportList(page);
   const search = page.getByPlaceholder("搜索邮箱、页面或消息内容...");
   await search.fill("no matching visitor");
   await expect(page.getByText("No matching conversations.")).toBeVisible();
@@ -107,6 +110,7 @@ test("Admin 收件箱支持查看、回复、历史分页和关闭会话", async
   await expect(page.getByText("No matching conversations.")).toBeVisible();
   await page.getByRole("button", { name: "全部" }).click();
 
+  await page.getByText("自动回复设置", { exact: true }).click();
   await page.getByLabel("开启自动回复").check();
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "自动回复设置已保存" })).toBeVisible();
@@ -159,7 +163,9 @@ test("快速切换会话时迟到的消息不会覆盖当前会话", async ({ pa
 
   await page.goto("/admin");
   await page.getByRole("button", { name: "客服聊天" }).click();
+  await openFirstSupportConversation(page);
   await expect.poll(() => firstRequested).toBe(true);
+  await showSupportList(page);
   await page.getByRole("button", { name: /second@example.com/ }).click();
   await expect(page.getByText("Second conversation message", { exact: true })).toBeVisible();
   releaseFirst();
@@ -193,11 +199,14 @@ test("切换会话隔离回复草稿，重复回复保留输入", async ({ page 
 
   await page.goto("/admin");
   await page.getByRole("button", { name: "客服聊天" }).click();
+  await openFirstSupportConversation(page);
   const composer = page.getByRole("textbox", { name: "客服回复" });
   await composer.fill("Draft for first visitor");
+  await showSupportList(page);
   await page.getByRole("button", { name: /second@example.com/ }).click();
   await expect(composer).toHaveValue("");
   await composer.fill("Draft for second visitor");
+  await showSupportList(page);
   await page.getByRole("button", { name: /visitor@example.com/ }).click();
   await expect(composer).toHaveValue("Draft for first visitor");
   await page.getByRole("button", { name: "Send customer support reply" }).click();
@@ -214,4 +223,35 @@ test("Admin API 未登录时拒绝访问，访客消息接口校验必要字段"
 
   const invalidGuestMessage = await request.post("/api/chat/messages", { data: { body: "hello" } });
   expect(invalidGuestMessage.status()).toBe(400);
+});
+
+test("客服列表翻页、搜索及手机会话返回", async ({ page }) => {
+  const rows = Array.from({ length: 25 }, (_, i) => ({
+    ...conversation(), id: "conversation-" + i, guestSessionId: "guest-" + i,
+    userEmail: `visitor${i}@example.com`, adminUnreadCount: 0,
+  }));
+  await page.route("**/api/admin/access", route => route.fulfill({ json: { ok: true, isAdmin: true } }));
+  await page.route("**/api/chat/admin/conversations?*", route => {
+    const params = new URL(route.request().url()).searchParams;
+    const query = params.get("q") || "";
+    const filtered = rows.filter(row => row.userEmail.includes(query));
+    const offset = Number(params.get("offset") || 0);
+    return route.fulfill({ json: { ok: true, total: filtered.length, conversations: filtered.slice(offset, offset + 20),
+      stats: { total: 25, open: 25, closed: 0, unread: 0, unreadConversations: 0 } } });
+  });
+  await page.route("**/api/chat/admin/messages?*", route => route.fulfill({ json: {
+    ok: true, messages: [{ id: "message-1", senderRole: "user", body: "Thread content", createdAt: baseTime }],
+  } }));
+  await page.route("**/api/chat/admin/auto-reply", route => route.fulfill({ json: {
+    ok: true, settings: { enabled: false, replyText: "Received", delaySeconds: 10 },
+  } }));
+  await page.goto("/admin");
+  await page.getByRole("button", { name: "客服聊天" }).click();
+  await page.getByRole("navigation", { name: "会话分页" }).getByRole("button", { name: "下一页" }).click();
+  await page.getByRole("button", { name: /visitor24@example.com/ }).click();
+  await expect(page.getByText("Thread content", { exact: true }).last()).toBeVisible();
+  await showSupportList(page);
+  await page.getByLabel("搜索会话").fill("visitor23@example.com");
+  await expect(page.getByRole("button", { name: /visitor23@example.com/ })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "会话分页" })).toHaveCount(0);
 });

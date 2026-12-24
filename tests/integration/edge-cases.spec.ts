@@ -202,6 +202,7 @@ test("后台状态卡进入对应商家筛选，自动回复保存失败保留�
   await expect(page.getByLabel("云端状态")).toHaveValue("expiring");
   await expect(page.getByText("Soon Shop")).toBeVisible();
   await page.getByRole("button", { name: "客服聊天" }).click();
+  await page.getByText("自动回复设置", { exact: true }).click();
   await page.getByLabel("开启自动回复").check();
   const text = page.locator("textarea").first();
   await text.fill("Saved draft");

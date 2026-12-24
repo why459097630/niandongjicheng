@@ -1,3 +1,4 @@
+import { showSupportList } from "../fixtures/support-ui";
 import { test, expect } from "@playwright/test";
 import { fault, reset, seed, signIn, state } from "../fixtures/integration";
 
@@ -159,7 +160,8 @@ test("访客联系资料保存失败不阻断发送，管理员可筛选未读�
   await expect(page.getByRole("button", { name: /Unread follow-up/ })).toBeVisible();
   await page.getByRole("button", { name: /Unread follow-up/ }).click();
   await expect(page.getByText("Unread follow-up", { exact: true }).last()).toBeVisible();
-  await expect(page.getByText("No matching conversations.")).toBeVisible();
+  await showSupportList(page);
+  await expect(page.getByRole("button", { name: /Unread follow-up/ })).toHaveCount(0);
 });
 
 test("客服消息游标分页和无效游标", async ({ request, context }) => {
@@ -206,4 +208,20 @@ test("客服收件箱跨页搜索和未读筛选，查询失败保留未读", as
   expect(messages.unreadCount).toBe(0);
   expect((await state(request)).tables.support_conversations[0].admin_unread_count).toBe(0);
   expect((await list({ filter: "unread" })).total).toBe(0);
+});
+
+test("访客逐字输入和修改邮箱时保持联系表单可用", async ({ page, request }) => {
+  await page.goto("/");
+  await page.locator("button.fixed").filter({ hasText: "Chat" }).click();
+  await page.getByRole("button", { name: /Add contact info/ }).click();
+  const email = page.getByPlaceholder("Your email");
+  await email.pressSequentially("guest@example.com", { delay: 15 });
+  await expect(email).toHaveValue("guest@example.com");
+  await expect.poll(async () => (await state(request)).tables.support_conversations
+    ?.some((row: any) => row.user_email === "guest@example.com")).toBeTruthy();
+  await page.getByRole("button", { name: /Edit contact info/ }).click();
+  await page.getByRole("button", { name: /Edit contact info/ }).click();
+  await email.fill("updated@example.com");
+  await expect.poll(async () => (await state(request)).tables.support_conversations
+    ?.some((row: any) => row.user_email === "updated@example.com")).toBeTruthy();
 });

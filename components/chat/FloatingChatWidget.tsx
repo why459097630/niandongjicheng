@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ChevronDown, MessageCircle, Send, UserRound, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { chatBrand, chatInput, chatPrimaryButton, SupportMessageBubble } from "./SupportChatUI";
 
 const GUEST_SESSION_STORAGE_KEY = "ndjc_support_guest_session_id";
 const GUEST_ACCESS_TOKEN_STORAGE_KEY = "ndjc_support_guest_access_token";
@@ -135,6 +136,7 @@ export default function FloatingChatWidget() {
   const [userEmail, setUserEmail] = useState("");
   const [userName, setUserName] = useState("");
   const [authChecked, setAuthChecked] = useState(false);
+  const [accountEmail, setAccountEmail] = useState("");
   const [bootstrapping, setBootstrapping] = useState(false);
   const [sending, setSending] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -191,6 +193,7 @@ export default function FloatingChatWidget() {
       if (!mounted) return;
 
       const email = data.user?.email || "";
+      setAccountEmail(email);
       setUserEmail(email);
 
       if (email) {
@@ -206,6 +209,7 @@ export default function FloatingChatWidget() {
       if (!mounted) return;
 
       const email = session?.user?.email || "";
+      setAccountEmail(email);
       setUserEmail(email);
 
       if (email) {
@@ -236,7 +240,7 @@ export default function FloatingChatWidget() {
           conversationId: conversationId || null,
           guestSessionId: guestSessionId || null,
           accessToken: guestAccessToken || null,
-          userEmail: userEmail.trim() || null,
+          userEmail: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(userEmail.trim()) ? userEmail.trim() : null,
           userName: userName.trim() || null,
         }),
       });
@@ -608,18 +612,18 @@ export default function FloatingChatWidget() {
     }
   };
 
-  const shouldShowContactToggle = !userEmail;
-  const shouldShowContactPanel = contactInfoOpen && !userEmail;
+  const shouldShowContactToggle = !accountEmail;
+  const shouldShowContactPanel = contactInfoOpen && !accountEmail;
 
   return (
     <>
       <button
         type="button"
-        onClick={() => setIsOpen((prev) => !prev)}
-        className="fixed bottom-6 right-6 z-[80] inline-flex h-14 items-center justify-center rounded-full border border-white/80 bg-white/90 px-5 text-sm font-semibold text-slate-900 shadow-[0_20px_50px_rgba(15,23,42,0.18)] backdrop-blur-xl transition-all duration-300 hover:-translate-y-0.5 hover:bg-white"
+        onClick={() => setIsOpen((prev) => !prev)} aria-expanded={isOpen} aria-controls="support-chat-window"
+        className="fixed bottom-4 right-4 z-[80] inline-flex h-12 items-center justify-center rounded-full border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-900 shadow-lg transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-slate-500 sm:bottom-6 sm:right-6 sm:h-14 sm:px-5"
       >
         <div className="relative mr-2">
-          <MessageCircle className="h-5 w-5 text-fuchsia-500" />
+          <MessageCircle className="h-5 w-5 text-slate-700" aria-hidden />
           {!isOpen && unreadCount > 0 ? (
             <span className="absolute -right-2 -top-2 inline-flex min-w-[18px] items-center justify-center rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
               {unreadCount > 9 ? "9+" : unreadCount}
@@ -636,14 +640,16 @@ export default function FloatingChatWidget() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.98 }}
             transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-            className="fixed bottom-24 right-6 z-[80] w-[392px] overflow-hidden rounded-[30px] border border-white/65 bg-white/72 shadow-[0_32px_90px_rgba(168,85,247,0.12),0_24px_64px_rgba(15,23,42,0.12)] backdrop-blur-3xl"
+            id="support-chat-window" role="dialog" aria-label="Think it Done Chat"
+            className="fixed bottom-[5rem] right-4 z-[80] flex h-[min(600px,calc(100dvh-7rem))] w-[min(392px,calc(100vw-2rem))] flex-col overflow-hidden rounded-[24px] border border-slate-200 bg-white shadow-[0_24px_64px_rgba(15,23,42,0.16)] sm:bottom-24 sm:right-6"
           >
-            <div className="flex items-center justify-between border-b border-white/60 bg-[linear-gradient(180deg,rgba(255,255,255,0.72),rgba(255,255,255,0.48))] px-5 py-4">
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-5 sm:py-4">
               <div>
                 <div className="flex items-center gap-2">
-                  <div className="bg-gradient-to-r from-fuchsia-600 to-purple-600 bg-clip-text text-[15px] font-semibold tracking-[-0.02em] text-transparent">
-                    Think it Done Chat
-                  </div>
+                  <span className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white ${chatBrand}`}>
+                    <MessageCircle className="h-4 w-4" aria-hidden />
+                  </span>
+                  <div className="text-[15px] font-bold tracking-[-0.02em] text-slate-950">Think it Done Chat</div>
                   
                 </div>
                 <div className="mt-1 text-[11px] text-slate-400">
@@ -653,8 +659,8 @@ export default function FloatingChatWidget() {
 
               <button
                 type="button"
-                onClick={() => setIsOpen(false)}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/70 bg-white/70 text-slate-500 shadow-[0_8px_24px_rgba(15,23,42,0.06)] transition-all duration-200 hover:-translate-y-0.5 hover:bg-white hover:text-slate-900"
+                onClick={() => setIsOpen(false)} aria-label="Close chat"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-slate-500"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -665,16 +671,16 @@ export default function FloatingChatWidget() {
             ) : (
               <>
                 {shouldShowContactToggle ? (
-                  <div className="border-b border-white/60 px-5 py-3">
+                  <div className="shrink-0 border-b border-slate-100 px-4 py-2 sm:px-5">
                     <button
                       type="button"
-                      onClick={() => setContactInfoOpen((prev) => !prev)}
-                      className="flex w-full items-center justify-between rounded-[18px] border border-white/60 bg-white/55 px-4 py-3 text-left shadow-[inset_0_1px_0_rgba(255,255,255,0.65)] transition-all duration-200 hover:bg-white/70"
+                      onClick={() => setContactInfoOpen((prev) => !prev)} aria-expanded={contactInfoOpen}
+                      className="flex w-full items-center justify-between rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-left transition hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-slate-500"
                     >
                       <div className="flex items-center gap-3">
                         <UserRound className="h-4 w-4 text-slate-400" />
                         <div>
-                          <div className="text-sm font-semibold text-slate-900">Add contact info</div>
+                          <div className="text-sm font-semibold text-slate-900">{userEmail ? "Edit contact info" : "Add contact info"}</div>
                           <div className="mt-0.5 text-xs text-slate-500">Optional. Helps us follow up later.</div>
                         </div>
                       </div>
@@ -686,19 +692,19 @@ export default function FloatingChatWidget() {
                 ) : null}
 
                 {shouldShowContactPanel ? (
-                  <div className="space-y-2.5 border-b border-white/60 bg-white/35 px-5 py-4">
+                  <div className="max-h-[35dvh] shrink-0 space-y-2 overflow-y-auto border-b border-slate-100 bg-white px-4 py-3 sm:px-5">
                     <input
                       value={userName}
                       onChange={(event) => setUserName(event.target.value)}
                       placeholder="Your name"
-                      className="w-full rounded-[14px] border border-slate-200/80 bg-white px-4 py-2.5 text-sm text-slate-900 outline-none transition-colors focus:border-fuchsia-300"
+                      className={chatInput}
                     />
 
                     <input
                       value={userEmail}
                       onChange={(event) => setUserEmail(event.target.value)}
-                      placeholder="Your email"
-                      className="w-full rounded-[14px] border border-slate-200/80 bg-white px-4 py-2.5 text-sm text-slate-900 outline-none transition-colors focus:border-fuchsia-300"
+                      placeholder="Your email" type="email" aria-label="Your email"
+                      className={chatInput}
                     />
                   </div>
                 ) : null}
@@ -708,7 +714,7 @@ export default function FloatingChatWidget() {
                   onScroll={(event) => {
                     shouldStickToBottomRef.current = isNearBottom(event.currentTarget);
                   }}
-                  className="max-h-[420px] overflow-y-auto bg-[linear-gradient(180deg,rgba(255,255,255,0.08),rgba(255,255,255,0.18))] px-5 py-4"
+                  className="min-h-0 flex-1 overflow-y-auto bg-slate-50 px-4 py-4 sm:px-5"
                 >
                   {bootstrapping ? (
                     <div className="text-sm text-slate-500">Opening support chat...</div>
@@ -738,40 +744,8 @@ export default function FloatingChatWidget() {
                           </button>
                         </div>
                       ) : null}
-                      {messages.map((message, index) => {
-                        const isUser = message.senderRole === "user";
-
-                        return (
-                          <motion.div
-                            key={message.id}
-                            initial={{ opacity: 0, y: 10 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            transition={{ duration: 0.22, delay: index * 0.04 }}
-                            className={`flex ${isUser ? "justify-end" : "justify-start"}`}
-                          >
-                            <div className="max-w-[80%]">
-                              <div
-                                className={`rounded-[15px] px-3 py-2 text-sm transition-all duration-200 ${
-                                  isUser
-                                    ? "bg-gradient-to-br from-fuchsia-600 via-purple-600 to-indigo-600 text-white shadow-[0_18px_40px_rgba(168,85,247,0.32)]"
-                                    : "bg-white/78 text-slate-800 ring-1 ring-white/75 shadow-[0_14px_32px_rgba(15,23,42,0.08)] backdrop-blur-md"
-                                }`}
-                              >
-                                <div className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-                                  {message.body}
-                                </div>
-                              </div>
-                              <div
-                                className={`mt-1 text-[11px] ${
-                                  isUser ? "text-right text-slate-500" : "text-left text-slate-500"
-                                }`}
-                              >
-                                {formatMessageTime(message.createdAt)}
-                              </div>
-                            </div>
-                          </motion.div>
-                        );
-                      })}
+                      {messages.map(message => <SupportMessageBubble key={message.id} own={message.senderRole === "user"}
+                        body={message.body} time={formatMessageTime(message.createdAt)} />)}
                       <div ref={bottomRef} />
                     </div>
                   )}
@@ -781,7 +755,7 @@ export default function FloatingChatWidget() {
                   <div role="alert" className="px-5 pb-2 text-xs text-rose-600">{loadError}</div>
                 ) : null}
 
-                <div className="border-t border-white/60 bg-[linear-gradient(180deg,rgba(255,255,255,0.34),rgba(255,255,255,0.46))] px-5 py-4">
+                <div className="shrink-0 border-t border-slate-200 bg-white px-4 py-3 sm:px-5">
                   <div className="relative">
                     <textarea
                       value={draft}
@@ -789,7 +763,7 @@ export default function FloatingChatWidget() {
                       placeholder="Type your message…"
                       rows={3}
                       maxLength={MAX_CHAT_MESSAGE_LENGTH}
-                      className="min-h-[76px] w-full resize-none rounded-[20px] border border-white/50 bg-white/78 px-4 py-3 pr-16 text-sm text-slate-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.7)] outline-none backdrop-blur-sm transition-all duration-200 focus:border-fuchsia-300 focus:bg-white"
+                      aria-label="Type your message" className={`${chatInput} min-h-[76px] resize-none pr-16`}
                     />
 
                     <button
@@ -797,7 +771,7 @@ export default function FloatingChatWidget() {
                       onClick={handleSend}
                       aria-label="Send message"
                       disabled={sending || bootstrapping || !conversationId || !draft.trim()}
-                      className="absolute bottom-3 right-3 inline-flex h-11 w-11 items-center justify-center rounded-[15px] bg-gradient-to-br from-fuchsia-500 via-purple-600 to-indigo-600 text-white shadow-[0_14px_32px_rgba(168,85,247,0.32)] transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.02] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
+                      className={`absolute bottom-3 right-3 h-10 w-10 !rounded-xl !px-0 ${chatPrimaryButton}`}
                     >
                       <Send className="h-4 w-4" />
                     </button>

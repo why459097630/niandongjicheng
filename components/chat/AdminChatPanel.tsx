@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { CheckCircle2, Clock3, MessageSquare, Search, Send } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, MessageSquare, Search, Send, Settings2 } from "lucide-react";
+import { chatBrand, chatInput, chatPrimaryButton, chatSecondaryButton, SupportMessageBubble } from "./SupportChatUI";
 
 type ConversationItem = {
   id: string;
@@ -88,26 +89,6 @@ function compareMessagePosition(left: ChatMessage, right: ChatMessage) {
   return timeDifference || left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id);
 }
 
-function MetricPill({
-  icon,
-  label,
-  value,
-}: {
-  icon: ReactNode;
-  label: string;
-  value: string | number;
-}) {
-  return (
-    <div className="rounded-[18px] border border-white/70 bg-white/80 px-4 py-3 shadow-[0_20px_50px_rgba(168,85,247,0.08)] ring-1 ring-white/60 backdrop-blur-2xl">
-      <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">
-        {icon}
-        {label}
-      </div>
-      <div className="mt-2 text-xl font-bold tracking-[-0.03em] text-slate-900">{value}</div>
-    </div>
-  );
-}
-
 export default function AdminChatPanel() {
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
@@ -127,6 +108,8 @@ export default function AdminChatPanel() {
   const [inboxStats, setInboxStats] = useState<InboxStats | null>(null);
   const [totalConversations, setTotalConversations] = useState(0);
   const [pageIndex, setPageIndex] = useState(0);
+  const [compactLayout, setCompactLayout] = useState(false);
+  const [mobileThreadOpen, setMobileThreadOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedConversationId, setSelectedConversationId] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -211,7 +194,8 @@ export default function AdminChatPanel() {
         setPageIndex(Math.max(0, Math.ceil(total / ADMIN_CONVERSATION_LIMIT) - 1));
       }
       setListError(null);
-      setSelectedConversationId(prev => keepSelection && prev ? prev : next[0]?.id || "");
+      setSelectedConversationId(prev => keepSelection && prev ? prev :
+        window.matchMedia("(min-width: 1024px)").matches ? next[0]?.id || "" : "");
       setSelectedSnapshot(prev => next.find(item => item.id === activeConversationIdRef.current) || prev);
     } catch (error) {
       if (!controller.signal.aborted) setListError(error instanceof Error ? error.message : "Failed to load conversations.");
@@ -442,6 +426,14 @@ export default function AdminChatPanel() {
   }, [autoReplyDelay, autoReplyEnabled, autoReplyText]);
 
   useEffect(() => {
+    const media = window.matchMedia("(max-width: 1023px)");
+    const update = () => setCompactLayout(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
     void loadAutoReplySettings();
   }, [loadAutoReplySettings]);
 
@@ -477,6 +469,8 @@ export default function AdminChatPanel() {
       messageRequestIdRef.current += 1;
     }
 
+    if (compactLayout && !mobileThreadOpen) return;
+
     if (!selectedConversationId) {
       setMessages([]);
       setHasMoreMessages(false);
@@ -504,7 +498,7 @@ export default function AdminChatPanel() {
         messageRequestIdRef.current += 1;
       }
     };
-  }, [selectedConversationId]);
+  }, [selectedConversationId, compactLayout, mobileThreadOpen]);
 
   useEffect(() => {
     const listPoll = window.setInterval(() => {
@@ -518,7 +512,7 @@ export default function AdminChatPanel() {
   }, [loadConversations]);
 
   useEffect(() => {
-    if (!selectedConversationId) return;
+    if (!selectedConversationId || (compactLayout && !mobileThreadOpen)) return;
 
     const messagePoll = window.setInterval(() => {
       if (document.hidden) return;
@@ -531,7 +525,7 @@ export default function AdminChatPanel() {
     return () => {
       window.clearInterval(messagePoll);
     };
-  }, [selectedConversationId]);
+  }, [selectedConversationId, compactLayout, mobileThreadOpen]);
 
   useEffect(() => {
     previousMessageCountRef.current = messages.length;
@@ -639,371 +633,175 @@ export default function AdminChatPanel() {
     }
   };
 
-  return (
-    <section className="min-h-0">
-
-      <section className="grid h-[min(86vh,980px)] min-h-[760px] gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
-        <div className="flex min-h-0 flex-col rounded-[24px] border border-white/70 bg-white/78 p-4 shadow-[0_18px_50px_rgba(15,23,42,0.06)] backdrop-blur-2xl">
-
-          <div className="mb-3 grid grid-cols-3 gap-2">
-            <div className="rounded-[12px] bg-slate-100 px-3 py-2 text-center text-xs text-slate-600">
-              <div className="text-[11px] text-slate-400">总会话</div>
-              <div className="text-sm font-semibold text-slate-900">{inboxStats?.total ?? conversations.length}</div>
-            </div>
-            <div className="rounded-[12px] bg-slate-100 px-3 py-2 text-center text-xs text-slate-600">
-              <div className="text-[11px] text-slate-400">未读消息</div>
-              <div className="text-sm font-semibold text-slate-900">{unreadCount}</div>
-            </div>
-            <div className="rounded-[12px] bg-slate-100 px-3 py-2 text-center text-xs text-slate-600">
-              <div className="text-[11px] text-slate-400">已关闭</div>
-              <div className="text-sm font-semibold text-slate-900">{closedCount}</div>
-            </div>
-          </div>
-
-          <div className="mb-4 flex shrink-0 items-start justify-between gap-3">
-            <div>
-              <h3 className="bg-gradient-to-r from-fuchsia-600 to-purple-600 bg-clip-text text-lg font-bold tracking-[-0.03em] text-transparent">
-                管理员聊天
-              </h3>
-              <p className="mt-1 text-sm text-slate-500">
-                未读优先排序。前台所有页面右下角聊天浮窗发来的消息都在这里处理。
-              </p>
-            </div>
-            <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/70 bg-white/75 px-3 py-1 text-xs font-medium text-slate-600 shadow-[0_8px_20px_rgba(15,23,42,0.04)]">
-              <span>进行中</span>
-              <span>{openCount}</span>
-            </span>
-          </div>
-
-          <div className="mb-4 shrink-0 rounded-[18px] border border-white/70 bg-white/78 px-4 py-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.7)]">
-            <div className="flex items-center gap-3">
-              <Search className="h-4 w-4 text-slate-400" />
-              <input
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="搜索邮箱、页面或消息内容..."
-                className="w-full bg-transparent text-sm text-slate-900 outline-none placeholder:text-slate-400"
-              />
-            </div>
-          </div>
-
-          <div className="mb-3 flex shrink-0 gap-2" aria-label="会话筛选">
-            {([
-              ["all", "全部"],
-              ["unread", "未读"],
-              ["closed", "已关闭"],
-            ] as const).map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={conversationFilter === value}
-                onClick={() => { setConversationFilter(value); setPageIndex(0); }}
-                className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  conversationFilter === value
-                    ? "border-fuchsia-200 bg-fuchsia-50 text-fuchsia-700"
-                    : "border-slate-200 bg-white/70 text-slate-500 hover:bg-white"
-                }`}
-              >
-                {label}{value === "unread" ? ` ${unreadConversationCount}` : ""}
-              </button>
-            ))}
-          </div>
-
-          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-            {loadingList ? (
-              <div className="text-sm text-slate-500">Loading conversations...</div>
-            ) : listError ? (
-              <div className="rounded-[18px] border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-                {listError}
-              </div>
-            ) : filteredConversations.length === 0 ? (
-              <div className="rounded-[18px] border border-slate-200 bg-slate-50 px-4 py-6 text-sm text-slate-500">
-                No matching conversations.
-              </div>
-            ) : (
-              <div className="space-y-1.5">
-                {filteredConversations.map((conversation) => {
-                  const isActive = conversation.id === selectedConversationId;
-
-                  return (
-                    <button
-                      key={conversation.id}
-                      type="button"
-                      onClick={() => {
-                        activeConversationIdRef.current = conversation.id;
-                        setSelectedSnapshot(conversation);
-                        setSelectedConversationId(conversation.id);
-                        forceScrollRef.current = true;
-                      }}
-                      className={`relative w-full overflow-hidden rounded-[16px] border px-4 py-2 text-left transition-all duration-200 hover:translate-x-[2px] hover:shadow-md ${
-                        isActive
-                          ? "border-fuchsia-400 bg-gradient-to-br from-fuchsia-100 to-purple-50 text-slate-900 shadow-[0_20px_45px_rgba(168,85,247,0.25)] ring-1 ring-fuchsia-300/60"
-                          : "border-white/70 bg-white/80 text-slate-900 shadow-[0_8px_20px_rgba(15,23,42,0.04)] hover:bg-white"
-                      }`}
-                    >
-                      <div className="relative">
-                        {conversation.adminUnreadCount > 0 && (
-                          <span className="absolute right-0 top-0 inline-flex h-[20px] min-w-[20px] items-center justify-center rounded-full bg-rose-500 px-1.5 text-[11px] font-bold text-white shadow-sm">
-                            {conversation.adminUnreadCount}
-                          </span>
-                        )}
-
-                        <div className="pr-8 text-[14px] font-semibold leading-tight break-words text-slate-900">
-                          {conversation.userEmail || conversation.userName || "游客访客"}
-                        </div>
-
-                        <div className="mt-[2px] flex items-center justify-between gap-3 text-[11px] text-slate-500">
-                          <span className="truncate pr-2">{conversation.sourcePath || "未知页面"}</span>
-                          <div className="flex shrink-0 items-center gap-2">
-                            <span className="text-[10px] text-slate-400">
-                              {formatTime(conversation.lastMessageAt)}
-                            </span>
-                            <span
-                              className={`inline-flex items-center rounded-full px-2 py-[4px] text-[10px] font-semibold ${
-                                conversation.status === "open"
-                                  ? "bg-emerald-100 text-emerald-700"
-                                  : "bg-slate-200 text-slate-600"
-                              }`}
-                            >
-                              {conversation.status === "open" ? "活跃" : "关闭"}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="mt-1.5 truncate text-[12.5px] text-slate-500">
-                        {conversation.lastMessagePreview || "暂无消息"}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-          {totalConversations > ADMIN_CONVERSATION_LIMIT && <nav aria-label="会话分页" className="mt-3 flex items-center justify-between gap-2 text-xs text-slate-600">
-            <button type="button" disabled={pageIndex === 0} onClick={() => setPageIndex(p => p - 1)}
-              className="rounded-full border border-slate-200 bg-white px-3 py-2 disabled:opacity-40">上一页</button>
-            <span>{pageIndex + 1} / {Math.max(1, Math.ceil(totalConversations / ADMIN_CONVERSATION_LIMIT))}</span>
-            <button type="button" disabled={(pageIndex + 1) * ADMIN_CONVERSATION_LIMIT >= totalConversations}
-              onClick={() => setPageIndex(p => p + 1)}
-              className="rounded-full border border-slate-200 bg-white px-3 py-2 disabled:opacity-40">下一页</button>
-          </nav>}
+  return <section className="space-y-4" aria-label="客服聊天工作区">
+    <header className="rounded-[24px] border border-white/70 bg-white/80 p-4 shadow-[0_10px_30px_rgba(15,23,42,0.05)] md:p-5">
+      <div className="flex items-center gap-3">
+        <span className={`inline-flex h-11 w-11 items-center justify-center rounded-2xl text-white ${chatBrand}`}>
+          <MessageSquare className="h-5 w-5" aria-hidden />
+        </span>
+        <div>
+          <h2 className="text-xl font-bold tracking-[-0.04em] text-slate-950">客服聊天</h2>
+          <p className="mt-0.5 text-sm text-slate-500">查看访客消息并处理回复。</p>
         </div>
+      </div>
+      <div className="mt-4 grid grid-cols-2 gap-2 md:grid-cols-4">
+        {[
+          ["总会话", inboxStats?.total ?? conversations.length],
+          ["进行中", openCount], ["未读消息", unreadCount], ["已关闭", closedCount],
+        ].map(([label, value]) => <div key={label} className="rounded-2xl border border-slate-100 bg-slate-50 px-4 py-3">
+          <div className="text-xs font-medium text-slate-500">{label}</div>
+          <div className="mt-1 text-xl font-bold text-slate-950">{value}</div>
+        </div>)}
+      </div>
+    </header>
 
-        <div className="flex min-h-0 flex-col overflow-hidden rounded-[28px] border border-white/70 bg-white/78 shadow-[0_18px_54px_rgba(15,23,42,0.06)] backdrop-blur-2xl">
+    <details className="rounded-[22px] border border-slate-200/80 bg-white/85 px-4 py-3 md:px-5">
+      <summary className="cursor-pointer text-sm font-semibold text-slate-800 focus-visible:outline-2 focus-visible:outline-slate-500">
+        <Settings2 className="mr-2 inline h-4 w-4 text-slate-500" aria-hidden />自动回复设置
+      </summary>
+      <div className="mt-4 space-y-3 border-t border-slate-100 pt-4">
+        <div className="flex flex-wrap items-center gap-4">
+          <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
+            <input type="checkbox" checked={autoReplyEnabled} onChange={e => setAutoReplyEnabled(e.target.checked)}
+              className="h-4 w-4 accent-slate-950" />开启自动回复
+          </label>
+          <label className="inline-flex items-center gap-2 text-sm text-slate-600">
+            延迟 <input type="number" min={0} max={300} value={autoReplyDelay}
+              onChange={e => setAutoReplyDelay(Number(e.target.value))}
+              className="w-20 rounded-xl border border-slate-200 bg-white px-3 py-2" /> 秒
+          </label>
+        </div>
+        <label className="block text-sm font-medium text-slate-700">回复内容
+          <textarea value={autoReplyText} onChange={e => setAutoReplyText(e.target.value)}
+            rows={2} className={`mt-1 ${chatInput}`} />
+        </label>
+        <button type="button" onClick={() => void saveAutoReplySettings()} disabled={autoReplySaving || autoReplyLoading}
+          className={chatPrimaryButton}>{autoReplySaving ? "保存中..." : autoReplyLoading ? "读取中..." : "保存"}</button>
+        {autoReplyNotice && <div role="status" className="text-sm text-emerald-700">{autoReplyNotice}</div>}
+        {autoReplyError && <div role="alert" className="text-sm text-red-700">{autoReplyError}</div>}
+      </div>
+    </details>
 
-          <div className="shrink-0 border-b border-white/60 px-6 py-4">
-            <div className="rounded-[20px] border border-slate-200/80 bg-white/80 px-4 py-4 shadow-[0_8px_20px_rgba(15,23,42,0.04)]">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-3">
-                  <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={autoReplyEnabled}
-                      onChange={(event) => setAutoReplyEnabled(event.target.checked)}
-                      className="h-4 w-4 rounded border-slate-300 text-fuchsia-600"
-                    />
-                    开启自动回复
-                  </label>
-
-                  <div className="inline-flex items-center gap-2 text-sm text-slate-600">
-                    <span>延迟</span>
-                    <input
-                      type="number"
-                      value={autoReplyDelay}
-                      onChange={(event) => setAutoReplyDelay(Number(event.target.value))}
-                      className="h-[30px] w-[70px] rounded border px-2 text-sm"
-                    />
-                    <span>秒</span>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    void saveAutoReplySettings();
-                  }}
-                  disabled={autoReplySaving || autoReplyLoading}
-                  className="rounded-full bg-fuchsia-100 px-3 py-1 text-xs font-semibold text-fuchsia-700 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {autoReplySaving ? "保存中..." : autoReplyLoading ? "读取中..." : "保存"}
-                </button>
-              </div>
-
-              <textarea
-                value={autoReplyText}
-                onChange={(event) => setAutoReplyText(event.target.value)}
-                rows={2}
-                className="mt-3 w-full rounded border px-3 py-2 text-sm"
-              />
-
-              {autoReplyNotice ? (
-                <div role="status" className="mt-2 text-xs font-medium text-emerald-600">{autoReplyNotice}</div>
-              ) : null}
-              {autoReplyError ? (
-                <div role="alert" className="mt-2 text-xs font-medium text-rose-700">{autoReplyError}</div>
-              ) : null}
-            </div>
-          </div>
-          <div className="shrink-0 border-b border-white/60 bg-[linear-gradient(180deg,rgba(255,255,255,0.72),rgba(255,255,255,0.48))] px-6 py-5">
-
-            {selectedConversation ? (
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-lg font-bold tracking-[-0.03em] text-slate-900">
-                      {selectedConversation.userEmail || selectedConversation.userName || "Guest visitor"}
-                    </h3>
-                    <span
-                      className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium ${
-                        selectedConversation.status === "open"
-                          ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                          : "border-slate-200 bg-slate-100 text-slate-600"
-                      }`}
-                    >
-                      {selectedConversation.status === "open" ? "进行中" : "已关闭"}
-                    </span>
-                  </div>
-
-                  <div className="mt-2 flex flex-wrap gap-2 text-xs text-slate-500">
-                    <span>来源：{selectedConversation.sourcePath || "未知"}</span>
-                    <span>创建时间：{formatTime(selectedConversation.createdAt)}</span>
-                    <span>最后活跃：{formatTime(selectedConversation.lastMessageAt)}</span>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleToggleStatus}
-                  disabled={statusChanging}
-                  className="inline-flex items-center rounded-full border border-white/70 bg-white/75 px-4 py-2 text-sm font-medium text-slate-700 shadow-[0_8px_20px_rgba(15,23,42,0.04)] transition-colors hover:bg-white disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {selectedConversation.status === "open" ? "关闭会话" : "重新打开"}
-                </button>
-              </div>
-            ) : (
-              <h3 className="text-lg font-bold tracking-[-0.03em] text-slate-900">选择一个会话</h3>
-            )}
-          </div>
-
-          <div
-            ref={messagesContainerRef}
-            onScroll={(event) => {
-              shouldStickToBottomRef.current = isNearBottom(event.currentTarget);
-            }}
-            className="min-h-0 flex-1 overflow-y-auto border-t border-white/40 bg-[linear-gradient(180deg,rgba(255,255,255,0.06),rgba(255,255,255,0.16))] px-6 py-5"
-          >
-            {!selectedConversationId ? (
-              <div className="rounded-[18px] border border-slate-200 bg-slate-50 px-4 py-6 text-sm text-slate-500">
-                Select a conversation from the left list.
-              </div>
-            ) : !messagesInitialized && loadingMessages ? (
-              <div className="text-sm text-slate-500">Loading messages...</div>
-            ) : messages.length === 0 ? (
-              <div className="rounded-[18px] border border-slate-200 bg-slate-50 px-4 py-6 text-sm text-slate-500">
-                This conversation has no messages yet.
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {hasMoreMessages ? (
-                  <div className="sticky top-0 z-10 flex justify-center pb-2">
-                    <button
-                      type="button"
-                      disabled={loadingOlderMessages}
-                      onClick={() => {
-                        const firstMessage = messages[0];
-                        if (!firstMessage) return;
-                        void loadMessages(selectedConversationId, {
-                          older: true,
-                          before: firstMessage,
-                        });
-                      }}
-                      className="rounded-full border border-slate-200 bg-white/90 px-4 py-2 text-xs font-semibold text-slate-600 shadow-sm transition hover:bg-white disabled:cursor-wait disabled:opacity-60"
-                    >
-                      {loadingOlderMessages ? "加载中…" : "加载更早消息"}
-                    </button>
-                  </div>
-                ) : null}
-                {messages.map((message) => {
-                  const isAdmin = message.senderRole === "admin";
-
-                  return (
-                    <div key={message.id} className={`flex ${isAdmin ? "justify-end" : "justify-start"}`}>
-                      <div className="max-w-[76%]">
-                        <div
-                          className={`rounded-[16px] px-3.5 py-2 text-sm ${
-                            isAdmin
-                              ? "bg-gradient-to-br from-fuchsia-500 to-purple-600 text-white shadow-[0_18px_40px_rgba(168,85,247,0.28)]"
-                              : "border border-white/70 bg-white/78 text-slate-800 shadow-[0_12px_28px_rgba(15,23,42,0.06)]"
-                          }`}
-                        >
-                          <div className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-                            {message.body}
-                          </div>
-                        </div>
-                        <div className={`mt-[2px] text-[11px] text-slate-400/80 ${isAdmin ? "text-right" : "text-left"}`}>
-                          {formatTime(message.createdAt)}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-                <div ref={bottomRef} />
-              </div>
-            )}
-
-            {messageError ? (
-              <div role="alert" className="mt-4 rounded-[18px] border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-                {messageError}
-              </div>
-            ) : null}
-          </div>
-
-          <div className="shrink-0 border-t border-white/60 bg-[linear-gradient(180deg,rgba(255,255,255,0.34),rgba(255,255,255,0.46))] px-6 py-4">
-            <div className="relative">
-              <textarea
-                value={reply}
-                onChange={(event) => {
-                  if (!selectedConversationId) return;
-                  const value = event.target.value.slice(0, MAX_ADMIN_REPLY_LENGTH);
-                  setReplyDrafts((current) => ({ ...current, [selectedConversationId]: value }));
+    <div className="grid h-[min(72dvh,760px)] min-h-[360px] gap-3 lg:grid-cols-[320px_minmax(0,1fr)]">
+      <section aria-label="会话列表" className={`${mobileThreadOpen ? "hidden lg:flex" : "flex"} min-h-0 flex-col rounded-[24px] border border-slate-200/80 bg-white/90 p-4 shadow-sm`}>
+        <h3 className="text-lg font-bold tracking-[-0.03em] text-slate-950">会话列表</h3>
+        <p className="mt-1 text-xs text-slate-500">未读会话优先显示</p>
+        <div className="mt-4 flex items-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-3 focus-within:border-slate-500">
+          <Search className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+          <input value={search} onChange={e => setSearch(e.target.value)} aria-label="搜索会话"
+            placeholder="搜索邮箱、页面或消息内容..."
+            className="min-w-0 flex-1 bg-transparent py-2.5 text-sm text-slate-900 outline-none placeholder:text-slate-400" />
+        </div>
+        <div className="my-3 flex flex-wrap gap-2" aria-label="会话筛选">
+          {([["all", "全部"], ["unread", "未读"], ["closed", "已关闭"]] as const).map(([value, label]) =>
+            <button key={value} type="button" aria-pressed={conversationFilter === value}
+              onClick={() => { setConversationFilter(value); setPageIndex(0); }}
+              className={"rounded-full px-3 py-1.5 text-xs font-semibold transition focus-visible:outline-2 focus-visible:outline-slate-500 " +
+                (conversationFilter === value ? "bg-slate-950 text-white" : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50")}>
+              {label}{value === "unread" ? ` ${unreadConversationCount}` : ""}
+            </button>)}
+        </div>
+        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
+          {loadingList ? <p role="status" className="text-sm text-slate-500">正在加载会话…</p> :
+            listError ? <p role="alert" className="rounded-2xl bg-red-50 p-3 text-sm text-red-700">{listError}</p> :
+            filteredConversations.length === 0 ? <p className="rounded-2xl bg-slate-50 p-4 text-sm text-slate-500">No matching conversations.</p> :
+            filteredConversations.map(conversation => {
+              const active = conversation.id === selectedConversationId;
+              return <button key={conversation.id} type="button" data-testid="support-conversation" aria-pressed={active}
+                onClick={() => {
+                  activeConversationIdRef.current = conversation.id;
+                  setSelectedSnapshot(conversation);
+                  setSelectedConversationId(conversation.id);
+                  if (compactLayout) setMobileThreadOpen(true);
+                  forceScrollRef.current = true;
                 }}
-                placeholder={
-                  selectedConversation?.status === "closed"
-                    ? "该会话已关闭..."
-                    : "写回复内容..."
-                }
-                rows={4}
-                maxLength={MAX_ADMIN_REPLY_LENGTH}
-                aria-label="客服回复"
-                onKeyDown={(event) => {
-                  if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
-                    event.preventDefault();
-                    void handleReply();
-                  }
-                }}
-                disabled={!selectedConversationId || selectedConversation?.status === "closed"}
-                className="min-h-[88px] w-full resize-none rounded-[20px] border border-white/50 bg-white/78 px-4 py-3 pr-16 text-sm text-slate-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.7)] outline-none backdrop-blur-sm transition-all duration-200 focus:border-fuchsia-300 focus:bg-white disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400"
-              />
+                className={"w-full rounded-2xl border p-3 text-left transition focus-visible:outline-2 focus-visible:outline-slate-500 " +
+                  (active ? "border-slate-400 bg-slate-100" : "border-slate-100 bg-white hover:border-slate-300 hover:bg-slate-50")}>
+                <div className="flex items-start justify-between gap-2">
+                  <span className="min-w-0 break-words text-sm font-semibold text-slate-950">
+                    {conversation.userEmail || conversation.userName || "游客访客"}
+                  </span>
+                  {conversation.adminUnreadCount > 0 && <span className="shrink-0 rounded-full bg-rose-600 px-2 py-0.5 text-xs font-bold text-white">
+                    {conversation.adminUnreadCount}
+                  </span>}
+                </div>
+                <div className="mt-1 truncate text-xs text-slate-600">{conversation.lastMessagePreview || "暂无消息"}</div>
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-500">
+                  <span className="truncate">{conversation.sourcePath || "未知页面"}</span>
+                  <span>{formatTime(conversation.lastMessageAt)}</span>
+                  {conversation.status === "closed" && <span className="rounded-full bg-slate-200 px-2 py-0.5">已关闭</span>}
+                </div>
+              </button>;
+            })}
+        </div>
+        {totalConversations > ADMIN_CONVERSATION_LIMIT && <nav aria-label="会话分页" className="mt-3 flex items-center justify-between gap-2 text-xs text-slate-600">
+          <button type="button" className={chatSecondaryButton} disabled={pageIndex === 0} onClick={() => setPageIndex(p => p - 1)}>上一页</button>
+          <span>{pageIndex + 1} / {Math.max(1, Math.ceil(totalConversations / ADMIN_CONVERSATION_LIMIT))}</span>
+          <button type="button" className={chatSecondaryButton} disabled={(pageIndex + 1) * ADMIN_CONVERSATION_LIMIT >= totalConversations}
+            onClick={() => setPageIndex(p => p + 1)}>下一页</button>
+        </nav>}
+      </section>
 
-              <button
-                type="button"
-                onClick={handleReply}
-                aria-label="Send customer support reply"
-                disabled={
-                  !selectedConversationId ||
-                  !reply.trim() ||
-                  sending ||
-                  selectedConversation?.status === "closed"
-                }
-                className="absolute bottom-3 right-3 inline-flex h-11 w-11 items-center justify-center rounded-[15px] bg-gradient-to-br from-fuchsia-500 via-purple-600 to-indigo-600 text-white shadow-[0_14px_32px_rgba(168,85,247,0.32)] transition-all duration-200 hover:-translate-y-0.5 hover:scale-[1.02] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <Send className="h-4 w-4" />
-              </button>
+      <section aria-label="会话内容" className={`${mobileThreadOpen ? "flex" : "hidden lg:flex"} min-h-0 min-w-0 flex-col overflow-hidden rounded-[24px] border border-slate-200/80 bg-white/90 shadow-sm`}>
+        <header className="shrink-0 border-b border-slate-200 px-4 py-4 md:px-6">
+          <button type="button" onClick={() => setMobileThreadOpen(false)}
+            className={`mb-3 gap-2 lg:hidden ${chatSecondaryButton}`}>
+            <ArrowLeft className="h-4 w-4" aria-hidden />返回会话列表
+          </button>
+          {selectedConversation ? <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="break-words text-lg font-bold tracking-[-0.03em] text-slate-950">
+                  {selectedConversation.userEmail || selectedConversation.userName || "Guest visitor"}
+                </h3>
+                <span className={"rounded-full border px-3 py-1 text-xs font-medium " +
+                  (selectedConversation.status === "open" ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-slate-200 bg-slate-100 text-slate-600")}>
+                  {selectedConversation.status === "open" ? "进行中" : "已关闭"}
+                </span>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500">
+                <span>来源：{selectedConversation.sourcePath || "未知"}</span>
+                <span>创建时间：{formatTime(selectedConversation.createdAt)}</span>
+                <span>最后活跃：{formatTime(selectedConversation.lastMessageAt)}</span>
+              </div>
             </div>
+            <button type="button" onClick={handleToggleStatus} disabled={statusChanging} className={chatSecondaryButton}>
+              {selectedConversation.status === "open" ? "关闭会话" : "重新打开"}
+            </button>
+          </div> : <h3 className="text-lg font-bold text-slate-950">选择一个会话</h3>}
+        </header>
+        <div ref={messagesContainerRef} onScroll={e => { shouldStickToBottomRef.current = isNearBottom(e.currentTarget); }}
+          className="min-h-0 flex-1 overflow-y-auto bg-slate-50 px-4 py-5 md:px-6">
+          {!selectedConversationId ? <p className="text-sm text-slate-500">请先选择会话。</p> :
+            !messagesInitialized && loadingMessages ? <p role="status" className="text-sm text-slate-500">正在加载消息…</p> :
+            messages.length === 0 ? <p className="text-sm text-slate-500">该会话暂无消息。</p> :
+            <div className="space-y-3">
+              {hasMoreMessages && <div className="flex justify-center">
+                <button type="button" disabled={loadingOlderMessages} className={chatSecondaryButton} onClick={() => {
+                  if (messages[0]) void loadMessages(selectedConversationId, { older: true, before: messages[0] });
+                }}>{loadingOlderMessages ? "加载中…" : "加载更早消息"}</button>
+              </div>}
+              {messages.map(message => <SupportMessageBubble key={message.id} own={message.senderRole === "admin"}
+                body={message.body} time={formatTime(message.createdAt)} />)}
+              <div ref={bottomRef} />
+            </div>}
+          {messageError && <div role="alert" className="mt-3 rounded-2xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{messageError}</div>}
+        </div>
+        <div className="shrink-0 border-t border-slate-200 bg-white px-4 py-3 md:px-6">
+          <textarea value={reply} onChange={e => {
+            if (selectedConversationId) setReplyDrafts(current => ({ ...current, [selectedConversationId]: e.target.value.slice(0, MAX_ADMIN_REPLY_LENGTH) }));
+          }} placeholder={selectedConversation?.status === "closed" ? "该会话已关闭..." : "写回复内容..."}
+            rows={3} maxLength={MAX_ADMIN_REPLY_LENGTH} aria-label="客服回复"
+            onKeyDown={e => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); void handleReply(); } }}
+            disabled={!selectedConversationId || selectedConversation?.status === "closed"} className={`${chatInput} resize-none`} />
+          <div className="mt-2 flex items-center justify-between gap-2">
+            <span className="text-xs text-slate-500">Ctrl / ⌘ + Enter 发送</span>
+            <button type="button" onClick={handleReply} aria-label="Send customer support reply"
+              disabled={!selectedConversationId || !reply.trim() || sending || selectedConversation?.status === "closed"}
+              className={`gap-2 ${chatPrimaryButton}`}><Send className="h-4 w-4" aria-hidden />{sending ? "发送中" : "发送"}</button>
           </div>
         </div>
       </section>
-    </section>
-  );
+    </div>
+  </section>;
 }
