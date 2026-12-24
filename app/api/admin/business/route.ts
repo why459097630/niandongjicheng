@@ -3,6 +3,7 @@ import { assertAdminAccess } from "@/lib/chat/assertAdminAccess";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { appCloud } from "@/lib/build/appCloud";
 import { acquisitionFunnel, trialConversion } from "@/lib/admin/businessFunnels";
+import { addOrderMoney, orderPaidTime, summarizeRenewalPlans } from "@/lib/admin/renewalPlanStats";
 import type {
   BusinessDashboard, BusinessPeriod, BusinessSummary, CloudState, MerchantRecord,
 } from "@/lib/admin/businessTypes";
@@ -22,7 +23,7 @@ type Event = {
   occurred_at: string; metadata: Record<string, unknown> | null;
 };
 type Order = {
-  id: string; user_id: string; store_id: string | null; order_kind: string;
+  id: string; user_id: string; store_id: string | null; order_kind: string; renew_id: string | null;
   status: string; amount_total: number | null; currency: string | null;
   paid_at: string | null; processed_at: string | null; created_at: string;
 };
@@ -50,16 +51,6 @@ const day = 86400000;
 function timestamp(value: string | null | undefined): number {
   if (!value) return NaN;
   return new Date(value).getTime();
-}
-
-function addMoney(totals: Record<string, number>, order: Order) {
-  if (typeof order.amount_total !== "number" || !Number.isFinite(order.amount_total)) return;
-  const currency = (order.currency || "USD").toUpperCase();
-  totals[currency] = (totals[currency] || 0) + order.amount_total;
-}
-
-function paidTime(order: Order) {
-  return timestamp(order.paid_at || order.processed_at || order.created_at);
 }
 
 function isRenewal(order: Order) {
@@ -94,7 +85,7 @@ export async function GET() {
         .select("id,user_id,run_id,event_name,occurred_at,metadata").in("event_name", ["builder_opened", "build_started"])
         .order("id").range(a, b)),
       readAll<Order>((a, b) => web.from("web_stripe_orders")
-        .select("id,user_id,store_id,order_kind,status,amount_total,currency,paid_at,processed_at,created_at")
+        .select("id,user_id,store_id,order_kind,renew_id,status,amount_total,currency,paid_at,processed_at,created_at")
         .eq("order_kind", "renew_cloud").order("id").range(a, b)),
       cloudResult,
     ]);
@@ -109,9 +100,9 @@ export async function GET() {
     const cloudById = new Map(cloud.stores.map(row => [row.store_id, row]));
     function summarize(since: number): BusinessSummary {
       const periodViews = views.filter(row => timestamp(row.viewed_at) >= since);
-      const periodOrders = renewals.filter(row => paidTime(row) >= since);
+      const periodOrders = renewals.filter(row => orderPaidTime(row) >= since);
       const revenue: Record<string, number> = {};
-      periodOrders.forEach(row => addMoney(revenue, row));
+      periodOrders.forEach(row => addOrderMoney(revenue, row));
       return {
         visitorSessions: new Set(periodViews.map(row => row.session_id).filter(Boolean)).size,
         pageViews: periodViews.length,
@@ -151,7 +142,7 @@ export async function GET() {
       cloudCounts[status]++;
       if (expiring) cloudCounts.expiring++;
       const revenue: Record<string, number> = {};
-      paid.forEach(row => addMoney(revenue, row));
+      paid.forEach(row => addOrderMoney(revenue, row));
       merchants.push({
         storeId: id, name: build.app_name || id, email: profileById.get(build.user_id)?.email || null,
         createdAt: build.completed_at || build.created_at, status, expiring,
@@ -163,6 +154,7 @@ export async function GET() {
       ok: true, generatedAt: new Date(now).toISOString(),
       periods: { today: summarize(bounds.today), "7d": summarize(bounds["7d"]), "30d": summarize(bounds["30d"]), all: summarize(bounds.all) },
       cloud: cloudCounts, cloudAvailable: cloud.available, merchants,
+      renewalPlans: summarizeRenewalPlans(renewals, bounds),
     };
     return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
