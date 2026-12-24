@@ -8,9 +8,10 @@
     "start": "next start",
     "lint": "eslint",
     "test:cloud-renewal:e2e": "playwright test",
-    "test:chat:sql": "node --test tests/sql/support-chat-access.test.mjs",
+    "test:chat:sql": "node --test tests/sql/support-chat-access.test.mjs tests/sql/support-auto-reply.test.mjs",
     "test:payments:sql": "node --test tests/sql/payment-refund-guard.test.mjs",
-    "test:payments:e2e": "playwright test tests/browser/admin-payment-processing.spec.ts tests/browser/payment-policy.spec.ts tests/browser/payment-refund-flow.spec.ts"
+    "test:payments:e2e": "playwright test tests/browser/admin-payment-processing.spec.ts tests/browser/payment-policy.spec.ts tests/browser/payment-refund-flow.spec.ts",
+    "test:chat:e2e": "playwright test tests/browser/admin-chat-flow.spec.ts tests/browser/customer-chat-guest.spec.ts tests/browser/guest-chat-access.spec.ts tests/browser/chat-message-cursor.spec.ts tests/browser/support-chat-lifecycle.spec.ts"
   },
   "dependencies": {
     "@fontsource/inter": "^5.2.8",
