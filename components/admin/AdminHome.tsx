@@ -37,11 +37,7 @@ export default function AdminHome() {
     <div className="fixed inset-0 -z-10 bg-[linear-gradient(135deg,#ffffff_0%,#f1f5f9_45%,#e2e8f0_100%),radial-gradient(circle_at_top,rgba(168,85,247,0.10),transparent_36%),radial-gradient(circle_at_right,rgba(59,130,246,0.08),transparent_28%)]" />
     <SiteHeader compact nextPath="/admin" />
     <div className="mx-auto max-w-7xl px-4 pb-12 pt-4 md:px-6">
-      <header className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-[22px] border border-white/70 bg-white/80 px-5 py-3 shadow-[0_10px_30px_rgba(15,23,42,0.05)] backdrop-blur-xl">
-        <div className="inline-flex rounded-full border border-violet-200 bg-violet-50 px-3 py-1 text-xs font-semibold tracking-[0.14em] text-violet-600">NDJC 后台</div>
-        <h1 className="text-2xl font-extrabold tracking-[-0.05em] text-slate-950 md:text-3xl">运营后台</h1>
-        <p className="text-sm text-slate-500">查看商家增长、云服务和续费情况</p>
-      </header>
+      <h1 className="sr-only">运营后台</h1>
       <nav aria-label="后台栏目" className="mb-4 flex flex-wrap gap-2">
         {tabs.map(item => <button key={item.id} type="button" aria-current={tab === item.id ? "page" : undefined}
           onClick={() => setTab(item.id)}

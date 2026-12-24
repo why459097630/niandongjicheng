@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { BusinessDashboard, BusinessPeriod, CloudState } from "@/lib/admin/businessTypes";
+import { renewalPlanIds, type BusinessDashboard, type BusinessPeriod, type CloudState } from "@/lib/admin/businessTypes";
 
 const periods: { id: BusinessPeriod; label: string }[] = [
   { id: "today", label: "今天" }, { id: "7d", label: "近 7 天" },
@@ -129,6 +129,29 @@ export default function AdminBusinessDashboard({ view, onOpenMerchants }: {
           </button>
         </div>
         <p className="mt-2 text-xs text-slate-500">即将到期为 3 天内，包含在试用或付费中。</p>
+      </section>
+      <section aria-labelledby="renewal-plans-title" className={card + " p-4 md:p-5"}>
+        <h2 id="renewal-plans-title" className="text-lg font-bold">云端续费套餐统计</h2>
+        <p className="mt-1 text-xs text-slate-500">按成功续费的账号去重，同一账号购买不同套餐分别计数。累计收入按实际订单金额汇总。</p>
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full min-w-[520px] whitespace-nowrap text-left text-sm">
+            <thead className="text-xs text-slate-500"><tr>
+              <th scope="col" className="py-2 pr-3">续费套餐</th>
+              {periods.map(p => <th scope="col" key={p.id} className="px-2 py-2 text-right">{p.label}</th>)}
+              <th scope="col" className="py-2 pl-3 text-right">累计收入</th>
+            </tr></thead>
+            <tbody>{renewalPlanIds.map(id => {
+              const plan = data.renewalPlans[id];
+              return <tr key={id} className="border-t border-slate-100">
+                <th scope="row" className="py-2 pr-3 font-medium text-slate-700">{id.slice(0, -1)} 天</th>
+                {periods.map(p => <td key={p.id} className="px-2 py-2 text-right font-semibold tabular-nums text-slate-900">
+                  {number.format(plan.accounts[p.id])}
+                </td>)}
+                <td className="py-2 pl-3 text-right font-semibold tabular-nums text-violet-700">{money(plan.revenue)}</td>
+              </tr>;
+            })}</tbody>
+          </table>
+        </div>
       </section>
       <section className="grid gap-4 lg:grid-cols-2">
         <div className={card + " p-4 md:p-5"}>
