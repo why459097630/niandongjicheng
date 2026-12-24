@@ -46,7 +46,11 @@ function matches(row, key, expression) {
   if (op === "eq") return String(actual) === value;
   if (op === "neq") return String(actual) !== value;
   if (op === "is") return value === "null" ? actual == null : String(actual) === value;
-  if (op === "not") return value === "is.null" ? actual != null : true;
+  if (op === "not") {
+    if (value === "is.null") return actual != null;
+    if (value.startsWith("in.")) return !matches(row,key,"in." + value.slice(4));
+    return true;
+  }
   if (op === "in") return value.slice(1, -1).split(",").map(x => x.replace(/^"|"$/g, "")).includes(String(actual));
   if (op === "gte") return actual >= value;
   if (op === "gt") return actual > value;
@@ -54,9 +58,27 @@ function matches(row, key, expression) {
   if (op === "lt") return actual < value;
   return true;
 }
+function splitClauses(value) {
+  const result = []; let depth = 0, start = 0;
+  for (let i=0; i<value.length; i++) {
+    if (value[i] === "(") depth++;
+    if (value[i] === ")") depth--;
+    if (value[i] === "," && depth === 0) { result.push(value.slice(start,i)); start=i+1; }
+  }
+  return [...result,value.slice(start)];
+}
+function clauseMatches(row, clause) {
+  if (clause.startsWith("and(")) return splitClauses(clause.slice(4,-1)).every(x => clauseMatches(row,x));
+  if (clause.startsWith("or(")) return splitClauses(clause.slice(3,-1)).some(x => clauseMatches(row,x));
+  const dot = clause.indexOf(".");
+  return dot < 0 || matches(row,clause.slice(0,dot),clause.slice(dot+1));
+}
 function filterRows(rows, params) {
-  let result = rows.filter(row => [...params].every(([key, value]) =>
-    ["select", "order", "limit", "offset", "or", "and", "on_conflict"].includes(key) || matches(row, key, value)));
+  let result = rows.filter(row => [...params].every(([key, value]) => {
+    if (key === "or") return splitClauses(value.slice(1,-1)).some(x => clauseMatches(row,x));
+    if (key === "and") return splitClauses(value.slice(1,-1)).every(x => clauseMatches(row,x));
+    return ["select", "order", "limit", "offset", "on_conflict"].includes(key) || matches(row, key, value);
+  }));
   const order = params.get("order");
   if (order) {
     const clauses = order.split(",").map(x => x.split("."));
@@ -110,18 +132,44 @@ function rpc(cloud, name, args) {
     }
     return true;
   }
-  if (name === "support_send_user_message" || name === "support_send_admin_reply") {
+  if (name === "support_send_user_message" || name === "support_send_admin_message") {
     const convId = args.p_conversation_id;
     const conv = table(false,"support_conversations").find(x => x.id === convId);
     if (!conv) throw Error("Conversation missing");
     const role = name === "support_send_user_message" ? "user" : "admin";
     const msg = { id: randomUUID(), conversation_id: convId, sender_role: role, body: args.p_body || args.p_message, created_at: nowIso };
     table(false,"support_messages").push(msg);
+    const settings = table(false,"support_auto_reply_settings").find(x => x.id === true);
     Object.assign(conv, { status: "open", last_message_preview: msg.body, last_message_at: nowIso,
-      admin_unread_count: role === "user" ? (conv.admin_unread_count || 0)+1 : 0 });
+      admin_unread_count: role === "user" ? (conv.admin_unread_count || 0)+1 : conv.admin_unread_count || 0,
+      user_unread_count: role === "admin" ? (conv.user_unread_count || 0)+1 : 0,
+      auto_reply_pending_message_id: role === "user" && settings?.enabled ? msg.id : null,
+      auto_reply_pending_at: role === "user" && settings?.enabled
+        ? new Date(Date.now() + (settings.delay_seconds || 0)*1000).toISOString() : null });
+
     return msg.id;
   }
-  if (name === "support_mark_user_read" || name === "support_mark_admin_read") return true;
+  if (name === "support_process_auto_reply") {
+    const conv = table(false,"support_conversations").find(x => x.id === args.p_conversation_id);
+    const settings = table(false,"support_auto_reply_settings").find(x => x.id === true);
+    if (!conv?.auto_reply_pending_message_id) return false;
+    if (!settings?.enabled || conv.status !== "open") {
+      conv.auto_reply_pending_message_id = null; conv.auto_reply_pending_at = null; return false;
+    }
+    if (Date.parse(conv.auto_reply_pending_at) > Date.now()) return false;
+    const latest = table(false,"support_messages").filter(x => x.conversation_id === conv.id).at(-1);
+    if (latest?.id !== conv.auto_reply_pending_message_id || latest.sender_role !== "user") return false;
+    rpc(false,"support_send_admin_message",{ p_conversation_id: conv.id, p_body: settings.reply_text });
+    conv.auto_reply_last_sent_for_message_id = latest.id;
+    return true;
+  }
+  if (name === "support_mark_user_read" || name === "support_mark_admin_read") {
+    const conv = table(false,"support_conversations").find(x => x.id === args.p_conversation_id);
+    if (conv) conv[name === "support_mark_user_read" ? "user_unread_count" : "admin_unread_count"] = 0;
+    return true;
+  }
+  if (name === "admin_frontend_overview" || name === "admin_support_chat_overview") return {};
+  if (name === "refresh_store_usage_stats") return true;
   throw Error("Unsupported fixture RPC " + name);
 }
 async function handler(req, res, cloud) {
