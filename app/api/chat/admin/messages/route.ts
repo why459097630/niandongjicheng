@@ -27,12 +27,27 @@ export async function GET(request: NextRequest) {
     const conversationId = request.nextUrl.searchParams.get("conversationId")?.trim() || "";
     const shouldMarkRead = request.nextUrl.searchParams.get("markRead") === "1";
     const limit = normalizeLimit(request.nextUrl.searchParams.get("limit"), 100, 100);
+    const beforeAt = request.nextUrl.searchParams.get("beforeAt")?.trim() || "";
+    const beforeId = request.nextUrl.searchParams.get("beforeId")?.trim() || "";
 
     if (!conversationId) {
       return NextResponse.json(
         {
           ok: false,
           error: "conversationId is required.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const validTimestamp = /^\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:\d{2})$/.test(beforeAt);
+    const validMessageId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(beforeId);
+
+    if ((beforeAt || beforeId) && (!validTimestamp || !validMessageId || !Number.isFinite(Date.parse(beforeAt)))) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "A valid beforeAt and beforeId cursor is required.",
         },
         { status: 400 }
       );
@@ -60,13 +75,20 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const { data: messages, error: messagesError } = await supabase
+    let messagesQuery = supabase
       .from("support_messages")
       .select("id, sender_role, body, created_at")
       .eq("conversation_id", conversationId)
       .order("created_at", { ascending: false })
-      .order("id", { ascending: false })
-      .limit(limit);
+      .order("id", { ascending: false });
+
+    if (beforeAt && beforeId) {
+      messagesQuery = messagesQuery.or(
+        `created_at.lt.${beforeAt},and(created_at.eq.${beforeAt},id.lt.${beforeId})`
+      );
+    }
+
+    const { data: messages, error: messagesError } = await messagesQuery.limit(limit);
 
     if (messagesError) {
       throw messagesError;
