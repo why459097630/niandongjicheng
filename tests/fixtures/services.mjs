@@ -96,7 +96,8 @@ function rpc(cloud, name, args) {
     return true;
   }
   if (name === "ndjc_begin_cloud_renewal") { state.renewals[args.p_order_id] = { store: args.p_store_id }; return true; }
-  if (name === "ndjc_record_renewal_payment") return true;
+  if (name === "ndjc_record_renewal_payment" || name === "ndjc_prepare_renewal_refund" ||
+      name === "ndjc_finish_renewal_refund") return true;
   if (name === "apply_cloud_renewal") {
     const store = table(true,"stores").find(x => x.store_id === args.p_store_id);
     if (!store) throw Error("Store missing");
@@ -162,6 +163,43 @@ async function handler(req, res, cloud) {
   }
   const input = ["POST","PATCH","PUT"].includes(req.method) ? await body(req) : null;
   state.calls.push({ cloud, method: req.method, path, query: url.search });
+  if (path.startsWith("/__paypal/")) {
+    const providerPath = path.slice("/__paypal".length);
+    if (providerPath === "/v1/oauth2/token") return json(res,200,{ access_token: "fixture-token" });
+    if (providerPath === "/v1/notifications/verify-webhook-signature")
+      return json(res,200,{ verification_status: input.transmission_sig === "fixture-valid" ? "SUCCESS" : "FAILURE" });
+    if (providerPath === "/v2/checkout/orders" && req.method === "POST") {
+      const id = "PAYPAL-" + (Object.keys(state.paypal).length + 1);
+      const order = { id, status: "CREATED", purchase_units: input.purchase_units,
+        links: [{ rel: "approve", href: "https://paypal.example.test/approve?token=" + id }] };
+      state.paypal[id] = order;
+      return json(res,201,order);
+    }
+    const orderMatch = providerPath.match(/^\/v2\/checkout\/orders\/([^/]+)(\/capture)?$/);
+    if (orderMatch) {
+      const order = state.paypal[orderMatch[1]];
+      if (!order) return fail(res,"Order not found",404);
+      if (orderMatch[2] && req.method === "POST") {
+        if (order.status !== "APPROVED") return fail(res,"Approval required",409);
+        order.status = "COMPLETED";
+        const unit = order.purchase_units[0];
+        unit.payments = { captures: [{ id: "CAPTURE-" + order.id, status: "COMPLETED", amount: { ...unit.amount } }] };
+      }
+      return json(res,200,order);
+    }
+    const refundMatch = providerPath.match(/^\/v2\/payments\/captures\/([^/]+)\/refund$/);
+    if (refundMatch && req.method === "POST") {
+      const order = Object.values(state.paypal).find(x => "CAPTURE-" + x.id === refundMatch[1]);
+      if (!order) return fail(res,"Capture not found",404);
+      state.refunds ||= {};
+      const key = req.headers["paypal-request-id"];
+      const refund = state.refunds[key] ||= { id: "REFUND-" + key, status: "COMPLETED", amount: order.purchase_units[0].amount };
+      return json(res,201,refund);
+    }
+    const readRefund = providerPath.match(/^\/v2\/payments\/refunds\/REFUND-(.+)$/);
+    if (readRefund && state.refunds?.[readRefund[1]]) return json(res,200,state.refunds[readRefund[1]]);
+    return fail(res,"Unknown PayPal fixture path",404);
+  }
   if (path === "/auth/v1/user") {
     const account = accountFromToken((req.headers.authorization || "").replace(/^Bearer /,""));
     return account ? json(res,200,user(account)) : fail(res,"Invalid session",401);

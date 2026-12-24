@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import path from "node:path";
 const env = {
   WEB_SUPABASE_URL: "http://127.0.0.1:54321",
   WEB_SUPABASE_PUBLISHABLE_KEY: "fixture-publishable",
@@ -12,6 +13,13 @@ const env = {
   ADMIN_EMAIL_ALLOWLIST: "admin@example.test",
   GUEST_CHAT_SECRET: "fixture-only-signing-secret",
   CRON_SECRET: "fixture-cron-secret",
+  SITE_URL: "http://localhost:3201",
+  ORDER_PAYLOAD_SECRET: "fixture-order-secret",
+  PAYPAL_CLIENT_ID: "fixture-client",
+  PAYPAL_CLIENT_SECRET: "fixture-secret",
+  PAYPAL_WEBHOOK_ID: "fixture-webhook",
+  PAYPAL_MODE: "sandbox",
+  NODE_OPTIONS: "--require=" + path.resolve("tests/fixtures/provider-fetch.cjs"),
   NEXT_TELEMETRY_DISABLED: "1",
 };
 export default defineConfig({
