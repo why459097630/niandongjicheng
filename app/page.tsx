@@ -141,7 +141,7 @@ export default function Home() {
             <div className="mb-5 max-w-[600px]">
               <div className="text-xl font-bold tracking-[-0.03em] text-[#0f172a]">$49 / 30 days</div>
               <p className="mt-1 text-sm leading-6 text-slate-600">
-                Free to generate · 14 days of cloud service included
+                Free to generate · Includes a 14-day free cloud trial
               </p>
               <p className="mt-1 text-sm font-medium leading-6 text-slate-600">
                 Unlimited staff · Unlimited bookings · All core features included
