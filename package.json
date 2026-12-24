@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test:cloud-renewal:e2e": "playwright test",
+    "test:chat:sql": "node --test tests/sql/support-chat-access.test.mjs",
     "test:payments:sql": "node --test tests/sql/payment-refund-guard.test.mjs",
     "test:payments:e2e": "playwright test tests/browser/admin-payment-processing.spec.ts tests/browser/payment-policy.spec.ts tests/browser/payment-refund-flow.spec.ts"
   },
