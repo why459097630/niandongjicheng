@@ -129,3 +129,28 @@ test("支付服务失败和商户删除后禁止创建续费", async ({ context,
   await seed(request, { cloud: { stores: [{ ...store(), service_status: "deleted" }] } });
   expect((await context.request.post("/api/paypal/create-renew-order", { data })).ok()).toBeFalsy();
 });
+
+test("历史 Stripe 回调校验签名与订单元数据，补偿任务保护超时订单", async ({ request }) => {
+  const { createHmac } = await import("node:crypto");
+  const old = new Date(Date.now() - 3600000).toISOString();
+  await seed(request, { tables: { web_stripe_orders: [{
+    id: orderId, user_id: ids.alice, order_kind: "renew_cloud", store_id: storeId,
+    renew_id: "30d", stripe_session_id: "cs_legacy", status: "processing", updated_at: old,
+  }] } });
+  const event = { id: "evt_fixture", type: "checkout.session.completed", data: { object: {
+    id: "cs_legacy", mode: "payment", payment_status: "paid",
+    metadata: { orderId, userId: ids.bob, kind: "renew_cloud" },
+  } } };
+  const payload = JSON.stringify(event);
+  const t = Math.floor(Date.now()/1000);
+  const sig = createHmac("sha256", "whsec_fixture").update(t + "." + payload).digest("hex");
+  const webhook = (signature: string) => request.post("/api/stripe/webhook", {
+    headers: { "stripe-signature": signature, "content-type": "application/json" }, data: payload });
+  expect((await webhook("t=" + t + ",v1=invalid")).status()).toBe(500);
+  expect((await webhook("t=" + t + ",v1=" + sig)).status()).toBe(500);
+  expect((await state(request)).tables.web_stripe_orders[0].status).toBe("processing");
+  expect((await request.get("/api/stripe/compensate")).status()).toBe(401);
+  const recovery = await request.get("/api/stripe/compensate", { headers: { Authorization: "Bearer fixture-cron-secret" } });
+  expect(recovery.status()).toBe(200);
+  expect((await state(request)).tables.web_stripe_orders[0].status).toBe("manual_review_required");
+});

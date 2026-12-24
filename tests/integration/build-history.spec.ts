@@ -47,6 +47,9 @@ test("历史列表仅显示本人并支持分页和续费入口", async ({ page,
   await expect(page.getByText("Other Shop", { exact: true })).toHaveCount(0);
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await expect(page.getByText("Shop 11", { exact: true })).toBeVisible();
+  const download = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Download", exact: true }).first().click();
+  expect((await download).suggestedFilename()).toMatch(/\.zip$/);
   await page.getByRole("button", { name: "Renew cloud" }).first().click();
   await expect(page).toHaveURL(/\/renew-cloud\?/, { timeout: 10000 });
   expect(new URL(page.url()).searchParams.get("storeId")).toBeTruthy();
@@ -59,4 +62,23 @@ test("结果缺少编号与历史接口失败显示可恢复提示", async ({ pa
   await fault(request, "GET /rest/v1/builds");
   await page.goto("/history");
   await expect(page.getByText(/Failed to load|fixture failure/).first()).toBeVisible();
+});
+
+test("历史远端产物缺失或过期时记录下载失败", async ({ context, request }) => {
+  await signIn(context, "alice");
+  const runId = "expired-run";
+  await seed(request, {
+    tables: { builds: [{ id: "expired-build", user_id: ids.alice, run_id: runId,
+      app_name: "Legacy", plan: "free", status: "success", stage: "success", created_at: new Date().toISOString() }] },
+    github: { status: { status: "success", workflowRunId: "123", artifactName: "legacy-package" },
+      artifacts: [{ name: "legacy-package", expired: true, archive_download_url: "https://example.test/expired" }] },
+  });
+  const response = await context.request.get("/api/download-artifact?runId=" + runId);
+  expect(response.status()).toBe(404);
+  expect(await response.json()).toMatchObject({ ok: false, error: "Artifact not found or expired: legacy-package" });
+  expect((await state(request)).tables.user_operation_logs.some((x: any) => x.event_name === "download_failed")).toBeTruthy();
+  await seed(request, { github: { status: null } });
+  expect((await context.request.get("/api/download-artifact?runId=" + runId)).status()).toBe(404);
+  await seed(request, { github: { status: { status: "running" } } });
+  expect((await context.request.get("/api/download-artifact?runId=" + runId)).status()).toBe(409);
 });

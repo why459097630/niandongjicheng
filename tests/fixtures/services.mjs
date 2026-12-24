@@ -227,6 +227,15 @@ async function handler(req, res, cloud) {
   if (path === "/__fixture/fault" && req.method === "POST") {
     const data = await body(req); state.faults[data.key] = data.count || 1; return json(res,200,{ok:true});
   }
+  if (path.startsWith("/__github/")) {
+    state.calls.push({ method: req.method, path });
+    if (path.endsWith("/status.json")) {
+      if (!state.github?.status) return fail(res, "Status not found", 404);
+      return json(res, 200, { content: Buffer.from(JSON.stringify(state.github.status)).toString("base64"), encoding: "base64" });
+    }
+    if (path.endsWith("/artifacts")) return json(res, 200, { artifacts: state.github?.artifacts || [] });
+    return fail(res, "GitHub fixture route not found", 404);
+  }
   const fault = req.method + " " + path;
   const faultKey = Object.keys(state.faults).find(k => state.faults[k] > 0 &&
     (k === fault || (k.endsWith("*") && fault.startsWith(k.slice(0,-1)))));

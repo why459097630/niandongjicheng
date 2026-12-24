@@ -267,6 +267,8 @@ export default function HistoryPage() {
   const [authLoading, setAuthLoading] = useState(true);
   const [isAuthed, setIsAuthed] = useState(false);
   const [error, setError] = useState("");
+  const [loadMoreError, setLoadMoreError] = useState("");
+  const loadingMoreRef = useRef(false);
   const supabase = useMemo(() => createClient(), []);
 
   const visibleItems = useMemo(
@@ -374,11 +376,12 @@ export default function HistoryPage() {
   }, [authLoading, isAuthed]);
 
   const handleLoadMore = useCallback(async () => {
-    if (loadingMore || nextOffset === null) {
+    if (loadingMoreRef.current || nextOffset === null) {
       return;
     }
 
     try {
+      loadingMoreRef.current = true;
       setLoadingMore(true);
 
       const data = await requestBuildHistoryPage(nextOffset, false);
@@ -390,9 +393,11 @@ export default function HistoryPage() {
       setHasMore(Boolean(data.hasMore));
       setNextOffset(typeof data.nextOffset === "number" ? data.nextOffset : null);
       setError("");
+      setLoadMoreError("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load more customer hubs.");
+      setLoadMoreError(err instanceof Error ? err.message : "Failed to load more customer hubs.");
     } finally {
+      loadingMoreRef.current = false;
       setLoadingMore(false);
     }
   }, [loadingMore, nextOffset, totalCount]);
@@ -400,7 +405,7 @@ export default function HistoryPage() {
   useEffect(() => {
     const target = loadMoreSentinelRef.current;
 
-    if (!target || !isAuthed || loading || loadingMore || !hasMore || nextOffset === null) {
+    if (!target || !isAuthed || loading || loadingMore || loadMoreError || !hasMore || nextOffset === null) {
       return;
     }
 
@@ -424,7 +429,7 @@ export default function HistoryPage() {
     return () => {
       observer.disconnect();
     };
-  }, [handleLoadMore, hasMore, isAuthed, loading, loadingMore, nextOffset]);
+  }, [handleLoadMore, hasMore, isAuthed, loading, loadingMore, loadMoreError, nextOffset]);
 
   return (
     <main className="relative min-h-screen bg-[#f8fafc] text-[#0f172a]">
@@ -697,14 +702,15 @@ export default function HistoryPage() {
             })}
 
             {hasMore ? (
-              <div ref={loadMoreSentinelRef} className="flex justify-center pt-2">
+              <div ref={loadMoreSentinelRef} className="flex flex-col items-center gap-2 pt-2">
+                {loadMoreError ? <div role="alert" className="text-sm text-red-600">{loadMoreError}</div> : null}
                 <button
                   type="button"
                   onClick={handleLoadMore}
                   disabled={loadingMore}
                   className="inline-flex h-[42px] min-w-[150px] items-center justify-center rounded-full border border-slate-200 bg-white px-5 text-sm font-semibold text-[#0f172a] shadow-[0_8px_20px_rgba(15,23,42,0.06)] transition hover:-translate-y-0.5 hover:shadow-[0_12px_26px_rgba(15,23,42,0.08)] disabled:cursor-not-allowed disabled:text-slate-400 disabled:hover:translate-y-0 disabled:hover:shadow-[0_8px_20px_rgba(15,23,42,0.06)]"
                 >
-                  {loadingMore ? "Loading more..." : "Load more"}
+                  {loadingMore ? "Loading more..." : loadMoreError ? "Retry loading more" : "Load more"}
                 </button>
               </div>
             ) : (

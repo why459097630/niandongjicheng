@@ -81,6 +81,11 @@ test("后台运营、商家与支付页面可切换，订单筛选校验生效",
   await page.goto("/admin");
   await expect(page.getByRole("heading", { name: "运营后台" })).toBeVisible();
   await expect(page.getByText("统计数据加载失败", { exact: false })).toHaveCount(0);
+  await fault(request, "GET /rest/v1/profiles");
+  await page.getByRole("button", { name: "刷新" }).click();
+  await expect(page.getByText("统计数据加载失败，请稍后重试。")).toBeVisible();
+  await page.getByRole("button", { name: "刷新" }).click();
+  await expect(page.getByText("统计数据加载失败，请稍后重试。")).toHaveCount(0);
   await page.getByRole("button", { name: "商家记录" }).click();
   await page.getByRole("button", { name: "支付处理" }).click();
   expect((await context.request.get("/api/admin/orders?status=invalid")).status()).toBe(400);
@@ -106,10 +111,51 @@ test("后台商家列表筛选和分页使用实际数据", async ({ page, conte
   await expect(page.getByText("Merchant 0", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "下一页" }).click();
   await expect(page.getByText("Merchant 12", { exact: true })).toBeVisible();
+  await page.getByLabel("排序").selectOption("expires");
+  await expect(page.locator("article").first()).toContainText("Merchant 12");
   await page.getByLabel("云端状态").selectOption("expired");
   await expect(page.getByText("Merchant 12", { exact: true })).toBeVisible();
   await page.getByLabel("搜索商家").fill("does not exist");
   await expect(page.getByText("没有符合条件的商家记录。")).toBeVisible();
+});
+
+test("访客联系资料保存失败不阻断发送，管理员可筛选未读会话", async ({ page, context, request }) => {
+  const boot = await (await request.post("/api/chat/bootstrap", { data: { guestSessionId: "older-unread" } })).json();
+  const auth = { conversationId: boot.conversation.id, guestSessionId: boot.conversation.guestSessionId,
+    accessToken: boot.conversation.accessToken };
+  expect((await request.post("/api/chat/messages", { data: { ...auth, body: "Unread follow-up" } })).status()).toBe(200);
+  let attempts = 0;
+  await page.route("**/api/chat/contact", route => {
+    attempts++;
+    return attempts === 1
+      ? route.fulfill({ status: 500, json: { ok: false, error: "Contact unavailable" } })
+      : route.continue();
+  });
+  await page.goto("/");
+  await page.locator("button.fixed").filter({ hasText: "Chat" }).click();
+  await page.getByRole("button", { name: /Add contact info/ }).click();
+  await page.getByPlaceholder("Your name").fill("Guest One");
+  await expect.poll(() => attempts).toBeGreaterThan(0);
+  await expect(page.getByRole("button", { name: "Send message" })).toBeDisabled();
+  await page.getByPlaceholder("Type your message…").fill("Contact follow-up");
+  await page.getByRole("button", { name: "Send message" }).click();
+  await expect(page.getByText("Contact follow-up", { exact: true })).toBeVisible();
+  await expect.poll(async () => (await state(request)).tables.support_conversations
+    ?.some((row: any) => row.user_name === "Guest One")).toBeTruthy();
+  await signIn(context, "admin");
+  await page.goto("/admin");
+  await page.getByRole("button", { name: "客服聊天" }).click();
+  const search = page.getByPlaceholder("搜索邮箱、页面或消息内容...");
+  await search.fill("does-not-exist");
+  await expect(page.getByText("No matching conversations.")).toBeVisible();
+  await search.fill("Contact follow-up");
+  await expect(page.getByRole("button", { name: /Contact follow-up/ })).toBeVisible();
+  await search.fill("");
+  await page.getByRole("button", { name: /^未读/ }).click();
+  await expect(page.getByRole("button", { name: /Unread follow-up/ })).toBeVisible();
+  await page.getByRole("button", { name: /Unread follow-up/ }).click();
+  await expect(page.getByText("Unread follow-up", { exact: true }).last()).toBeVisible();
+  await expect(page.getByText("No matching conversations.")).toBeVisible();
 });
 
 test("客服消息游标分页和无效游标", async ({ request, context }) => {

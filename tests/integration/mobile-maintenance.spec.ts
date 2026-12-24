@@ -29,6 +29,7 @@ test("移动商家列表授权、分页与创建图片校验", async ({ request 
   const png = await sharp({ create: { width: 16, height: 16, channels: 3, background: "green" } }).png().toBuffer();
   const form = { name: "New shop", email: "alice@example.test", password: "password123",
     logo: { name: "logo.png", mimeType: "image/png", buffer: png } };
+  await seed(request, { counter: 1 });
   expect((await request.post("/api/mobile/shops", { headers: bearer("alice"), multipart: { ...form, email: "bob@example.test" } })).status()).toBe(400);
   expect((await request.post("/api/mobile/shops", { headers: bearer("alice"), multipart: { ...form, password: "123" } })).status()).toBe(400);
   expect((await request.post("/api/mobile/shops", { headers: bearer("alice"), multipart: { ...form,
@@ -37,6 +38,13 @@ test("移动商家列表授权、分页与创建图片校验", async ({ request 
   expect(created.status()).toBe(200);
   expect((await created.json()).storeId).toBeTruthy();
   expect((await (await request.get("/api/mobile/shops", { headers: bearer("alice") })).json()).items).toHaveLength(2);
+  const first = await (await request.get("/api/mobile/shops?limit=1", { headers: bearer("alice") })).json();
+  expect(first.items).toHaveLength(1);
+  expect(first.nextOffset).toBe(1);
+  const second = await (await request.get("/api/mobile/shops?limit=1&offset=" + first.nextOffset, { headers: bearer("alice") })).json();
+  expect(second.items).toHaveLength(1);
+  expect(second.items[0].id).not.toBe(first.items[0].id);
+  expect(second.nextOffset).toBeNull();
 });
 
 test("商家续费报价、权限、状态与回跳", async ({ request }) => {

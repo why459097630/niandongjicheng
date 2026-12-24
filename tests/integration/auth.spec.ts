@@ -34,3 +34,10 @@ test("回调缺少授权码返回首页", async ({ page }) => {
   await page.goto("/auth/callback?next=https%3A%2F%2Fexample.test");
   await expect(page).toHaveURL(/localhost:3201\/$/);
 });
+
+test("未登录历史页要求登录且不返回账户数据", async ({ page, request }) => {
+  await page.goto("/history");
+  await expect(page.getByRole("button", { name: "Sign in", exact: true }).first()).toBeVisible();
+  expect((await request.get("/api/build-list")).status()).toBe(401);
+  await expect(page.getByText("No customer hubs yet")).toHaveCount(0);
+});

@@ -22,6 +22,9 @@ test("表单校验、裁剪上传、生成和结果通过真实 Web API", async 
   await page.getByRole("button", { name: "Generate customer hub" }).click();
   await expect(page).toHaveURL(/\/result\?runId=/, { timeout: 20000 });
   await expect(page.getByRole("link", { name: /Download/ }).first()).toBeVisible({ timeout: 20000 });
+  const download = page.waitForEvent("download");
+  await page.getByRole("link", { name: /Download customer hub package/ }).click();
+  expect((await download).suggestedFilename()).toMatch(/\.zip$/);
   const data = await state(request);
   expect(data.tables.builds).toHaveLength(1);
   expect(data.tables.builds[0]).toMatchObject({ user_id: ids.alice, app_name: "Alice Studio",
@@ -30,6 +33,11 @@ test("表单校验、裁剪上传、生成和结果通过真实 Web API", async 
   expect(data.cloud.store_memberships).toHaveLength(1);
   expect(data.cloud.store_pwa_profiles).toHaveLength(1);
   expect(Object.keys(data.objects).length).toBeGreaterThanOrEqual(7);
+  await page.getByRole("button", { name: "Create another hub" }).click();
+  await expect(page).toHaveURL(/\/builder$/);
+  await page.goBack();
+  await page.getByRole("button", { name: /history/i }).click();
+  await expect(page).toHaveURL(/\/history$/);
 });
 
 test("图标裁剪取消、无效图片与上传失败可恢复", async ({ page, context, request }) => {
@@ -73,6 +81,18 @@ test("生成写入失败释放预留且不留下商户", async ({ context, reque
   const response = await context.request.post("/api/start-build", {
     data: { appName: "Studio", adminName: "alice@example.test", adminPassword: "password123" } });
   expect(response.status()).toBe(500);
+  const data = await state(request);
+  expect(data.cloud.stores || []).toHaveLength(0);
+  expect(Object.values(data.reservations).some((r: any) => r.aborted)).toBeTruthy();
+});
+
+test("商店创建失败释放生成预留", async ({ context, request }) => {
+  await signIn(context, "alice");
+  await fault(request, "POST /rest/v1/stores");
+  const response = await context.request.post("/api/start-build", {
+    data: { appName: "Store failure", adminName: "alice@example.test", adminPassword: "password123" },
+  });
+  expect(response.status()).toBe(400);
   const data = await state(request);
   expect(data.cloud.stores || []).toHaveLength(0);
   expect(Object.values(data.reservations).some((r: any) => r.aborted)).toBeTruthy();

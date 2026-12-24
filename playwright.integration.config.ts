@@ -21,6 +21,12 @@ const env = {
   PAYPAL_CLIENT_SECRET: "fixture-secret",
   PAYPAL_WEBHOOK_ID: "fixture-webhook",
   PAYPAL_MODE: "sandbox",
+  STRIPE_SECRET_KEY: "sk_test_fixture",
+  STRIPE_WEBHOOK_SECRET: "whsec_fixture",
+  GH_TOKEN: "fixture-github-token",
+  GH_OWNER: "fixture-owner",
+  GH_REPO: "fixture-repo",
+  GH_BRANCH: "main",
   NODE_OPTIONS: "--require=" + path.resolve("tests/fixtures/provider-fetch.cjs"),
   NEXT_TELEMETRY_DISABLED: "1",
 };
