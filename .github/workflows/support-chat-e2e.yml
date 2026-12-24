@@ -1,0 +1,42 @@
+name: Support chat verification
+
+on:
+  push:
+    branches:
+      - main
+      - codex/support-chat-e2e
+    paths:
+      - 'app/api/chat/**'
+      - 'components/chat/**'
+      - 'lib/chat/**'
+      - 'supabase/migrations/*support*'
+      - 'tests/**'
+      - 'package.json'
+      - '.github/workflows/support-chat-e2e.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      WEB_SUPABASE_URL: http://127.0.0.1:54321
+      WEB_SUPABASE_PUBLISHABLE_KEY: test-publishable-key
+      NEXT_PUBLIC_WEB_SUPABASE_URL: http://127.0.0.1:54321
+      NEXT_PUBLIC_WEB_SUPABASE_PUBLISHABLE_KEY: test-publishable-key
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:chat:sql
+      - run: npm run test:payments:sql
+      - run: npm run build
+      - run: npm run test:chat:e2e -- --workers=2
+      - run: npm run test:cloud-renewal:e2e -- --workers=2
