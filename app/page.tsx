@@ -131,7 +131,7 @@ export default function Home() {
 
             
             <p className="mb-4 max-w-[600px] text-base leading-[1.8] text-[#475569] md:text-lg md:leading-[1.9]">
-              Showcase services, accept booking deposits, and keep customers updated.
+              Showcase services and accept booking deposits.
             </p>
 
             <div className="mb-6 max-w-[600px] text-base font-semibold leading-6 text-[#0f172a]">
