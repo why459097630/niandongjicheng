@@ -23,7 +23,7 @@ function normalizeReplyText(value: string | null | undefined) {
   return next || DEFAULT_AUTO_REPLY_TEXT;
 }
 
-async function ensureSettingsRow(supabase: SupabaseClient<any, any, any>) {
+async function ensureSettingsRow(supabase: SupabaseClient) {
   const { data, error } = await supabase
     .from("support_auto_reply_settings")
     .select("id, enabled, reply_text, delay_seconds, updated_at")
@@ -57,7 +57,7 @@ async function ensureSettingsRow(supabase: SupabaseClient<any, any, any>) {
 }
 
 export async function getSupportAutoReplySettings(
-  supabase: SupabaseClient<any, any, any>
+  supabase: SupabaseClient
 ): Promise<SupportAutoReplySettings> {
   const row = await ensureSettingsRow(supabase);
 
@@ -73,7 +73,7 @@ export async function getSupportAutoReplySettings(
 }
 
 export async function processConversationAutoReply(
-  supabase: SupabaseClient<any, any, any>,
+  supabase: SupabaseClient,
   conversationId: string
 ) {
   const { data, error } = await supabase.rpc("support_process_auto_reply", {

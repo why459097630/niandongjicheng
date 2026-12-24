@@ -74,7 +74,7 @@ test("访客与管理员完成发送、回复、关闭及重新发言", async ({
   const reply = admin.getByRole("textbox", { name: "客服回复" });
   await reply.fill("Open cloud renewal.");
   await admin.getByRole("button", { name: "Send customer support reply" }).click();
-  await expect(admin.getByText("Open cloud renewal.", { exact: true })).toBeVisible();
+  await expect(admin.getByText("Open cloud renewal.", { exact: true }).last()).toBeVisible();
   await expect(page.getByText("Open cloud renewal.", { exact: true })).toBeVisible({ timeout: 15000 });
 
   await admin.getByRole("button", { name: "关闭会话" }).click();
@@ -83,7 +83,7 @@ test("访客与管理员完成发送、回复、关闭及重新发言", async ({
   await guestComposer.fill("One more question");
   await page.getByRole("button", { name: "Send message" }).click();
   await expect(page.getByText("One more question", { exact: true })).toBeVisible();
-  expect(support.getStatus()).toBe("open");
+  await expect.poll(() => support.getStatus()).toBe("open");
   await admin.reload();
   await admin.getByRole("button", { name: "客服聊天" }).click();
   await expect(admin.getByText("One more question", { exact: true }).last()).toBeVisible();
