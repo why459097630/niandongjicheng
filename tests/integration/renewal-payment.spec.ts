@@ -293,3 +293,28 @@ test("发放失败显示处理中，定时重试成功后只延长一次", async
   expect(completed.tables.web_stripe_orders[0]).toMatchObject({ status: "processed", compensation_status: "none" });
   expect(Date.parse(completed.cloud.stores[0].service_end_at) - Date.parse(end)).toBe(30 * 86400000);
 });
+
+test("管理员手动重试失败后可再次处理，不能重复发放或退款", async ({ context, request }) => {
+  await setup(request);
+  await signIn(context, "alice");
+  const created = await context.request.post("/api/paypal/create-renew-order", { data: { storeId, renewId: "30d" } });
+  expect(created.status()).toBe(200);
+  const s = await state(request);
+  const order = s.tables.web_stripe_orders[0];
+  Object.assign(order, { status: "manual_review_required", compensation_status: "manual_review_required",
+    paid_at: new Date().toISOString(), stripe_payment_intent_id: "CAPTURE-1" });
+  const retryOrderId = order.id;
+  await seed(request, { tables: s.tables });
+  await context.clearCookies();
+  await signIn(context, "admin");
+  await fault(request, "POST /rest/v1/rpc/apply_cloud_renewal");
+  const retry = () => context.request.post("/api/admin/orders/retry", { data: { orderId: retryOrderId } });
+  expect(await (await retry()).json()).toMatchObject({ status: "manual_review_required" });
+  expect((await state(request)).cloud.stores[0].service_end_at).toBe(end);
+  expect(await (await retry()).json()).toMatchObject({ status: "processed" });
+  const completed = await state(request);
+  expect(Date.parse(completed.cloud.stores[0].service_end_at) - Date.parse(end)).toBe(30 * 86400000);
+  expect((await retry()).status()).toBe(200);
+  expect((await state(request)).cloud.stores[0].service_end_at).toBe(completed.cloud.stores[0].service_end_at);
+  expect((await context.request.post("/api/admin/orders/refund", { data: { orderId: retryOrderId, action: "start", reason: "test" } })).status()).toBe(409);
+});

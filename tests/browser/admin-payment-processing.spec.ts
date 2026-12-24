@@ -13,8 +13,8 @@ const base: AdminPaymentOrder = {
   renewal_applied_at: null, build_started_at: null,
 };
 
-async function setup(page: Page) {
-  let order = { ...base };
+async function setup(page: Page, initial = base) {
+  let order = { ...initial };
   const actions: string[] = [];
   await page.route("**/api/admin/access", route => route.fulfill({ json: { ok: true, isAdmin: true } }));
   await page.route("**/api/admin/orders?*", async route => {
@@ -98,4 +98,12 @@ test("退款失败保留原因，待核对退款禁止重复发起", async ({ pa
   await expect(page.getByText("退款结果需要人工核对", { exact: false })).toBeVisible();
   await expect(page.getByRole("button", { name: "申请退款" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "查询退款状态" })).toBeVisible();
+});
+
+test("已发放订单显示补写完成状态并隐藏退款", async ({ page }) => {
+  const actions = await setup(page, { ...base, renewal_applied_at: "2026-12-01T10:00:00Z" });
+  await expect(page.getByRole("button", { name: "申请退款" })).toHaveCount(0);
+  await page.getByRole("button", { name: "补写完成状态" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "订单处理完成" })).toBeVisible();
+  expect(actions).toEqual(["retry"]);
 });
