@@ -1,0 +1,208 @@
+import http from "node:http";
+import { randomUUID } from "node:crypto";
+
+const now = () => new Date().toISOString();
+export const accounts = {
+  alice: { id: "11111111-1111-4111-8111-111111111111", email: "alice@example.test" },
+  bob: { id: "22222222-2222-4222-8222-222222222222", email: "bob@example.test" },
+  admin: { id: "33333333-3333-4333-8333-333333333333", email: "admin@example.test" },
+};
+function user(account) {
+  return { ...account, aud: "authenticated", role: "authenticated", email_confirmed_at: now(),
+    app_metadata: { provider: "google", providers: ["google"] }, user_metadata: {} };
+}
+function reset() {
+  return { tables: {}, cloud: {}, reservations: {}, renewals: {}, paypal: {}, calls: [], faults: {}, counter: 0 };
+}
+let state = reset();
+const json = (res, status, data, headers = {}) => {
+  res.writeHead(status, { "content-type": "application/json", ...headers });
+  res.end(data === undefined ? "" : JSON.stringify(data));
+};
+async function body(req) {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const raw = Buffer.concat(chunks).toString();
+  try { return JSON.parse(raw); } catch { return raw; }
+}
+function fail(res, message = "fixture failure", status = 500) {
+  return json(res, status, { message, error: message, error_description: message, code: "FIXTURE" });
+}
+function accountFromToken(token) {
+  try {
+    const payload = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString());
+    return Object.values(accounts).find(a => a.id === payload.sub);
+  } catch { return undefined; }
+}
+function table(cloud, name) {
+  const tables = cloud ? state.cloud : state.tables;
+  return tables[name] ||= [];
+}
+function matches(row, key, expression) {
+  const dot = expression.indexOf(".");
+  if (dot < 0) return true;
+  const op = expression.slice(0, dot), value = expression.slice(dot + 1);
+  const actual = row[key];
+  if (op === "eq") return String(actual) === value;
+  if (op === "neq") return String(actual) !== value;
+  if (op === "is") return value === "null" ? actual == null : String(actual) === value;
+  if (op === "not") return value === "is.null" ? actual != null : true;
+  if (op === "in") return value.slice(1, -1).split(",").map(x => x.replace(/^"|"$/g, "")).includes(String(actual));
+  if (op === "gte") return actual >= value;
+  if (op === "gt") return actual > value;
+  if (op === "lte") return actual <= value;
+  if (op === "lt") return actual < value;
+  return true;
+}
+function filterRows(rows, params) {
+  let result = rows.filter(row => [...params].every(([key, value]) =>
+    ["select", "order", "limit", "offset", "or", "and", "on_conflict"].includes(key) || matches(row, key, value)));
+  const order = params.get("order");
+  if (order) {
+    const clauses = order.split(",").map(x => x.split("."));
+    result = [...result].sort((a,b) => {
+      for (const [key, direction] of clauses) {
+        if (a[key] < b[key]) return direction === "desc" ? 1 : -1;
+        if (a[key] > b[key]) return direction === "desc" ? -1 : 1;
+      }
+      return 0;
+    });
+  }
+  return result;
+}
+function rpc(cloud, name, args) {
+  const nowIso = now();
+  if (name === "allocate_store_id") return { store_id: "store_" + String(++state.counter).padStart(6, "0") };
+  if (name === "ndjc_reserve_generation") {
+    const count = Object.values(state.reservations).filter(x => x.user === args.p_user_id && !x.aborted).length;
+    if (!args.p_unlimited && count + (args.p_existing_store_ids || []).length >= 3) return false;
+    state.reservations[args.p_request_id] = { user: args.p_user_id };
+    return true;
+  }
+  if (name === "ndjc_attach_generation") {
+    state.reservations[args.p_request_id].store = args.p_store_id; return true;
+  }
+  if (name === "ndjc_activate_store") {
+    const store = table(true, "stores").find(x => x.store_id === args.p_store_id);
+    if (!store) throw Error("Store missing");
+    Object.assign(store, { service_status: "active", is_write_allowed: true, service_start_at: nowIso,
+      service_end_at: new Date(Date.now()+14*86400000).toISOString(), delete_at: new Date(Date.now()+28*86400000).toISOString() });
+    if (state.reservations[args.p_request_id]) state.reservations[args.p_request_id].active = true;
+    return true;
+  }
+  if (name === "ndjc_abort_generation") {
+    if (state.reservations[args.p_request_id]) state.reservations[args.p_request_id].aborted = true;
+    if (args.p_store_id) state.cloud.stores = table(true,"stores").filter(x => x.store_id !== args.p_store_id);
+    return true;
+  }
+  if (name === "ndjc_begin_cloud_renewal") { state.renewals[args.p_order_id] = { store: args.p_store_id }; return true; }
+  if (name === "ndjc_record_renewal_payment") return true;
+  if (name === "apply_cloud_renewal") {
+    const store = table(true,"stores").find(x => x.store_id === args.p_store_id);
+    if (!store) throw Error("Store missing");
+    const key = args.p_order_id;
+    if (!state.renewals[key]?.applied) {
+      const days = Number(String(args.p_renew_id || "30d").replace("d","")) || 30;
+      store.service_end_at = new Date(Math.max(Date.now(), Date.parse(store.service_end_at) || 0) + days*86400000).toISOString();
+      store.service_status = "active";
+      state.renewals[key] = { ...state.renewals[key], applied: true };
+    }
+    return true;
+  }
+  if (name === "support_send_user_message" || name === "support_send_admin_reply") {
+    const convId = args.p_conversation_id;
+    const conv = table(false,"support_conversations").find(x => x.id === convId);
+    if (!conv) throw Error("Conversation missing");
+    const role = name === "support_send_user_message" ? "user" : "admin";
+    const msg = { id: randomUUID(), conversation_id: convId, sender_role: role, body: args.p_body || args.p_message, created_at: nowIso };
+    table(false,"support_messages").push(msg);
+    Object.assign(conv, { status: "open", last_message_preview: msg.body, last_message_at: nowIso,
+      admin_unread_count: role === "user" ? (conv.admin_unread_count || 0)+1 : 0 });
+    return msg.id;
+  }
+  if (name === "support_mark_user_read" || name === "support_mark_admin_read") return true;
+  throw Error("Unsupported fixture RPC " + name);
+}
+async function handler(req, res, cloud) {
+  const url = new URL(req.url, "http://localhost");
+  const path = decodeURIComponent(url.pathname);
+  if (path === "/__fixture/reset" && req.method === "POST") { state = reset(); return json(res,200,{ok:true}); }
+  if (path === "/__fixture/state") return json(res,200,state);
+  if (path === "/__fixture/seed" && req.method === "POST") {
+    const data = await body(req);
+    for (const [key,value] of Object.entries(data)) state[key] = value;
+    return json(res,200,{ok:true});
+  }
+  if (path === "/__fixture/fault" && req.method === "POST") {
+    const data = await body(req); state.faults[data.key] = data.count || 1; return json(res,200,{ok:true});
+  }
+  const input = ["POST","PATCH","PUT"].includes(req.method) ? await body(req) : null;
+  state.calls.push({ cloud, method: req.method, path, query: url.search });
+  const fault = req.method + " " + path;
+  if (state.faults[fault] > 0) { state.faults[fault]--; return fail(res); }
+  if (path === "/auth/v1/user") {
+    const account = accountFromToken((req.headers.authorization || "").replace(/^Bearer /,""));
+    return account ? json(res,200,user(account)) : fail(res,"Invalid session",401);
+  }
+  if (path === "/auth/v1/admin/users" && req.method === "POST") {
+    const account = Object.values(accounts).find(x => x.email === input.email) ||
+      { id: randomUUID(), email: input.email };
+    return json(res,200,user(account));
+  }
+  if (path === "/auth/v1/token") {
+    const account = Object.values(accounts).find(x => x.email === input.email);
+    return account ? json(res,200,{ access_token: tokenFor(account), refresh_token: "fixture", token_type: "bearer",
+      expires_in: 3600, expires_at: Math.floor(Date.now()/1000)+3600, user: user(account) }) : fail(res,"Invalid credentials",400);
+  }
+  if (path === "/auth/v1/logout") return json(res,200,{});
+  if (path.startsWith("/storage/v1/object/")) return json(res,200,{ Key: path });
+  if (path.startsWith("/rest/v1/rpc/")) {
+    try { return json(res,200,rpc(cloud,path.split("/").at(-1),input || {})); }
+    catch (e) { return fail(res,e.message); }
+  }
+  if (path.startsWith("/rest/v1/")) {
+    const name = path.split("/").at(-1);
+    const rows = table(cloud,name);
+    let selected = filterRows(rows,url.searchParams);
+    if (req.method === "POST") {
+      const list = Array.isArray(input) ? input : [input];
+      selected = list.map(item => {
+        const key = item.store_id || item.id;
+        const existing = key && rows.find(r => (r.store_id || r.id) === key);
+        if (existing && (req.headers.prefer || "").includes("resolution=merge-duplicates")) {
+          Object.assign(existing,item); return existing;
+        }
+        const row = { id: randomUUID(), created_at: now(), updated_at: now(), ...item };
+        rows.push(row); return row;
+      });
+    } else if (req.method === "PATCH") {
+      selected.forEach(r => Object.assign(r,input));
+    } else if (req.method === "DELETE") {
+      const keep = rows.filter(r => !selected.includes(r));
+      (cloud ? state.cloud : state.tables)[name] = keep;
+    }
+    const total = selected.length;
+    const start = Number(url.searchParams.get("offset") || 0);
+    const limit = url.searchParams.has("limit") ? Number(url.searchParams.get("limit")) : Infinity;
+    const range = req.headers.range?.match(/^(\d+)-(\d+)/);
+    const offset = range ? Number(range[1]) : start;
+    const end = range ? Number(range[2])+1 : offset+limit;
+    selected = selected.slice(offset,end);
+    const headers = { "content-range": `${selected.length ? offset+"-"+(offset+selected.length-1) : "*"}/${total}` };
+    if (req.method === "HEAD") return json(res,200,undefined,headers);
+    if (req.method !== "GET" && !(req.headers.prefer || "").includes("return=representation")) return json(res,201,undefined,headers);
+    if ((req.headers.accept || "").includes("vnd.pgrst.object")) {
+      if (selected.length !== 1) return json(res,406,{ code:"PGRST116", message:"Expected one row", details:"The result contains " + selected.length + " rows" });
+      return json(res,200,selected[0],headers);
+    }
+    return json(res,200,selected,headers);
+  }
+  return fail(res,"Unknown fixture path",404);
+}
+function tokenFor(account) {
+  const enc = x => Buffer.from(JSON.stringify(x)).toString("base64url");
+  return enc({ alg:"HS256",typ:"JWT" })+"."+enc({ sub:account.id,role:"authenticated",exp:Math.floor(Date.now()/1000)+3600 })+".fixture";
+}
+for (const [port, cloud] of [[54321,false],[54322,true]]) {
+  http.createServer((req,res) => handler(req,res,cloud).catch(e => fail(res,e.message))).listen(port,"127.0.0.1");
+}

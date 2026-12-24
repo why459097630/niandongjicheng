@@ -18,7 +18,8 @@ function setup({ reserve = true, provision = true, generate = true, activationFa
       if (name === 'ndjc_activate_store' && activationFailures-- > 0) throw new Error('temporary')
     } },
     '@/lib/build/provisionStore': { provisionStore: async () => provision ? { ok: true, storeId: 'store_000001' } : { ok: false, error: 'bad password' } },
-    '@/lib/pwa/startPwaGeneration': { startPwaGeneration: async () => generate ? { ok: true, runId: 'run' } : { ok: false, error: 'failed' } }
+    '@/lib/build/storage': { insertOperationLog: async () => {} },
+    '@/lib/pwa/startPwaGeneration': { createRunId: () => 'run', startPwaGeneration: async () => generate ? { ok: true, runId: 'run' } : { ok: false, error: 'failed' } }
   }
   vm.runInNewContext(source, { module, exports: module.exports, Date, console, require: name => {
     if (!(name in mocks)) throw new Error(name)

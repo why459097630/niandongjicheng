@@ -1,0 +1,53 @@
+name: Web verification
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'components/**'
+      - 'lib/**'
+      - 'tests/**'
+      - 'supabase/**'
+      - 'package*.json'
+      - 'playwright*.ts'
+      - 'next.config.ts'
+      - '.github/workflows/web-e2e.yml'
+  pull_request:
+    paths:
+      - 'app/**'
+      - 'components/**'
+      - 'lib/**'
+      - 'tests/**'
+      - 'supabase/**'
+      - 'package*.json'
+      - 'playwright*.ts'
+      - 'next.config.ts'
+      - '.github/workflows/web-e2e.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      WEB_SUPABASE_URL: http://127.0.0.1:54321
+      WEB_SUPABASE_PUBLISHABLE_KEY: fixture-publishable
+      NEXT_PUBLIC_WEB_SUPABASE_URL: http://127.0.0.1:54321
+      NEXT_PUBLIC_WEB_SUPABASE_PUBLISHABLE_KEY: fixture-publishable
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:unit
+      - run: npm run test:sql
+      - run: npm run build
+      - run: npm run test:e2e -- --workers=2
+      - run: npm run test:integration

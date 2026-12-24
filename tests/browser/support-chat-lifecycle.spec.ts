@@ -116,6 +116,6 @@ test("发送失败保留访客与管理员草稿，重试后成功", async ({ pa
   await expect(admin.getByRole("alert").filter({ hasText: "Reply failed" })).toBeVisible();
   await expect(reply).toHaveValue("Retry this reply");
   await admin.getByRole("button", { name: "Send customer support reply" }).click();
-  await expect(admin.getByText("Retry this reply", { exact: true })).toBeVisible();
+  await expect(admin.getByText("Retry this reply", { exact: true }).last()).toBeVisible();
   await admin.close();
 });
