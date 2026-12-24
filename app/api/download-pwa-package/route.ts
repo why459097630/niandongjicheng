@@ -102,7 +102,7 @@ export async function GET(request: NextRequest) {
 
     const record = await getBuildRecordByRunId(supabase, runId);
 
-    if (!record) {
+    if (!record || record.userId !== user.id) {
       return NextResponse.json(
         {
           ok: false,

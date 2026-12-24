@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getBuildAccess } from "@/lib/build/access";
 import { createClient } from "@/lib/supabase/server";
 import {
-  getBuildRecordByRunId,
   insertOperationLogOnce,
   syncAuthUserProfile,
   updateBuildRecordByRunId,
@@ -115,7 +115,11 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const localRecord = await getBuildRecordByRunId(supabase, runId);
+    const access = await getBuildAccess(supabase, runId, user.id, true);
+    if (!access.allowed) {
+      return NextResponse.json({ ok: false, error: "Build record not found." }, { status: 404 });
+    }
+    const localRecord = access.record;
     const status = await readRemoteStatusFile(runId);
 
     if (!status) {

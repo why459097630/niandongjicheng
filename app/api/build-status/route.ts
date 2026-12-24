@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getBuildAccess } from "@/lib/build/access";
 import { getBuildStatus } from "@/lib/build/getBuildStatus";
 import { createClient } from "@/lib/supabase/server";
 import { insertOperationLogOnce, syncAuthUserProfile } from "@/lib/build/storage";
@@ -44,6 +45,10 @@ export async function GET(request: NextRequest) {
     }
 
     const paid = searchParams.get("paid") === "1";
+    const access = await getBuildAccess(supabase, runId, user.id, paid);
+    if (!access.allowed) {
+      return NextResponse.json({ ok: false, error: "Build record not found." }, { status: 404 });
+    }
 
     if (paid) {
       try {
