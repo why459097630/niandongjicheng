@@ -34,6 +34,7 @@ type ConversationsResponse = {
 type MessagesResponse = {
   ok: boolean;
   messages?: ChatMessage[];
+  hasMore?: boolean;
   duplicateSkipped?: boolean;
   error?: string;
 };
@@ -58,6 +59,7 @@ type AutoReplySettingsResponse = {
 const ADMIN_CONVERSATION_LIMIT = 100;
 const ADMIN_MESSAGE_LIMIT = 100;
 const MAX_ADMIN_REPLY_LENGTH = 2000;
+type ConversationFilter = "all" | "unread" | "closed";
 
 function formatTime(value: string) {
   const date = new Date(value);
@@ -75,6 +77,11 @@ function formatTime(value: string) {
 function isNearBottom(element: HTMLElement) {
   const distance = element.scrollHeight - element.scrollTop - element.clientHeight;
   return distance < 56;
+}
+
+function compareMessagePosition(left: ChatMessage, right: ChatMessage) {
+  const timeDifference = new Date(left.createdAt).getTime() - new Date(right.createdAt).getTime();
+  return timeDifference || left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id);
 }
 
 function MetricPill({
@@ -101,7 +108,10 @@ export default function AdminChatPanel() {
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const listPollingRef = useRef(false);
-  const messagePollingRef = useRef(false);
+  const messageRequestIdRef = useRef(0);
+  const messageRequestConversationRef = useRef("");
+  const messageAbortRef = useRef<AbortController | null>(null);
+  const activeConversationIdRef = useRef("");
   const previousMessageCountRef = useRef(0);
   const shouldStickToBottomRef = useRef(true);
   const forceScrollRef = useRef(false);
@@ -110,8 +120,11 @@ export default function AdminChatPanel() {
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [selectedConversationId, setSelectedConversationId] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
   const [reply, setReply] = useState("");
   const [search, setSearch] = useState("");
+  const [conversationFilter, setConversationFilter] = useState<ConversationFilter>("all");
   const [loadingList, setLoadingList] = useState(true);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [messagesInitialized, setMessagesInitialized] = useState(false);
@@ -125,6 +138,7 @@ export default function AdminChatPanel() {
   const [autoReplyLoading, setAutoReplyLoading] = useState(true);
   const [autoReplySaving, setAutoReplySaving] = useState(false);
   const [autoReplyNotice, setAutoReplyNotice] = useState("");
+  const [autoReplyError, setAutoReplyError] = useState<string | null>(null);
 
   const selectedConversation = useMemo(
     () => conversations.find((item) => item.id === selectedConversationId) || null,
@@ -134,11 +148,11 @@ export default function AdminChatPanel() {
   const filteredConversations = useMemo(() => {
     const keyword = search.trim().toLowerCase();
 
-    if (!keyword) {
-      return conversations;
-    }
-
     return conversations.filter((conversation) => {
+      if (conversationFilter === "unread" && conversation.adminUnreadCount === 0) return false;
+      if (conversationFilter === "closed" && conversation.status !== "closed") return false;
+      if (!keyword) return true;
+
       const haystack = [
         conversation.userEmail || "",
         conversation.userName || "",
@@ -151,10 +165,11 @@ export default function AdminChatPanel() {
 
       return haystack.includes(keyword);
     });
-  }, [conversations, search]);
+  }, [conversations, conversationFilter, search]);
 
   const openCount = conversations.filter((item) => item.status === "open").length;
   const unreadCount = conversations.reduce((sum, item) => sum + item.adminUnreadCount, 0);
+  const unreadConversationCount = conversations.filter((item) => item.adminUnreadCount > 0).length;
   const closedCount = conversations.filter((item) => item.status === "closed").length;
 
   const loadConversations = async (keepSelection = true) => {
@@ -210,26 +225,43 @@ export default function AdminChatPanel() {
       showLoading?: boolean;
       markRead?: boolean;
       forceScroll?: boolean;
+      forceReload?: boolean;
+      before?: ChatMessage;
+      older?: boolean;
     }
   ) => {
-    if (!conversationId || messagePollingRef.current) return;
+    if (!conversationId) return;
+    if (messageRequestConversationRef.current === conversationId && !options?.forceReload) return;
+
+    messageAbortRef.current?.abort();
+    const abortController = new AbortController();
+    messageAbortRef.current = abortController;
+    messageRequestConversationRef.current = conversationId;
+    const requestId = ++messageRequestIdRef.current;
+    const previousScrollHeight = messagesContainerRef.current?.scrollHeight ?? 0;
+    const previousScrollTop = messagesContainerRef.current?.scrollTop ?? 0;
 
     try {
-      messagePollingRef.current = true;
-
       if (options?.showLoading) {
         setLoadingMessages(true);
       }
+      if (options?.older) {
+        setLoadingOlderMessages(true);
+      }
 
       const markRead = options?.markRead ? "1" : "0";
+      const before = options?.before
+        ? `&beforeAt=${encodeURIComponent(options.before.createdAt)}&beforeId=${encodeURIComponent(options.before.id)}`
+        : "";
 
       const response = await fetch(
         `/api/chat/admin/messages?conversationId=${encodeURIComponent(
           conversationId
-        )}&markRead=${markRead}&limit=${ADMIN_MESSAGE_LIMIT}`,
+        )}&markRead=${markRead}&limit=${ADMIN_MESSAGE_LIMIT}${before}`,
         {
           method: "GET",
           cache: "no-store",
+          signal: abortController.signal,
         }
       );
 
@@ -240,13 +272,39 @@ export default function AdminChatPanel() {
       }
 
       const nextMessages = json.messages || [];
-      const shouldAutoScroll =
-        options?.forceScroll ||
-        forceScrollRef.current ||
-        previousMessageCountRef.current === 0 ||
-        shouldStickToBottomRef.current;
+      if (
+        requestId !== messageRequestIdRef.current ||
+        activeConversationIdRef.current !== conversationId
+      ) {
+        return;
+      }
 
-      setMessages(nextMessages);
+      const shouldAutoScroll =
+        !options?.older &&
+        (options?.forceScroll ||
+          forceScrollRef.current ||
+          previousMessageCountRef.current === 0 ||
+          shouldStickToBottomRef.current);
+
+      if (options?.older) {
+        setMessages((current) => {
+          const knownIds = new Set(current.map((item) => item.id));
+          const uniqueOlderMessages = nextMessages.filter((item) => !knownIds.has(item.id));
+          return [...uniqueOlderMessages, ...current].sort(compareMessagePosition);
+        });
+      } else {
+        setMessages((current) => {
+          const oldestIncoming = nextMessages[0];
+          if (!oldestIncoming) return nextMessages;
+
+          const incomingIds = new Set(nextMessages.map((item) => item.id));
+          const previouslyLoadedOlder = current.filter(
+            (item) => compareMessagePosition(item, oldestIncoming) < 0 && !incomingIds.has(item.id)
+          );
+          return [...previouslyLoadedOlder, ...nextMessages];
+        });
+      }
+      setHasMoreMessages(!!json.hasMore);
 
       if (options?.markRead) {
         setConversations((prev) =>
@@ -271,14 +329,28 @@ export default function AdminChatPanel() {
           }
           forceScrollRef.current = false;
         });
+      } else if (options?.older && nextMessages.length > 0) {
+        window.requestAnimationFrame(() => {
+          if (messagesContainerRef.current) {
+            const addedHeight = messagesContainerRef.current.scrollHeight - previousScrollHeight;
+            messagesContainerRef.current.scrollTop = previousScrollTop + addedHeight;
+          }
+        });
       }
     } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      if (requestId !== messageRequestIdRef.current) return;
       setMessageError(error instanceof Error ? error.message : "Failed to load chat messages.");
     } finally {
-      messagePollingRef.current = false;
+      if (requestId === messageRequestIdRef.current) {
+        messageRequestConversationRef.current = "";
+      }
 
-      if (options?.showLoading) {
+      if (options?.showLoading && requestId === messageRequestIdRef.current) {
         setLoadingMessages(false);
+      }
+      if (options?.older && requestId === messageRequestIdRef.current) {
+        setLoadingOlderMessages(false);
       }
     }
   };
@@ -287,6 +359,7 @@ export default function AdminChatPanel() {
     try {
       setAutoReplyLoading(true);
       setAutoReplyNotice("");
+      setAutoReplyError(null);
 
       const response = await fetch("/api/chat/admin/auto-reply", {
         method: "GET",
@@ -307,7 +380,7 @@ export default function AdminChatPanel() {
           : 10
       );
     } catch (error) {
-      setMessageError(error instanceof Error ? error.message : "Failed to load auto reply settings.");
+      setAutoReplyError(error instanceof Error ? error.message : "Failed to load auto reply settings.");
     } finally {
       setAutoReplyLoading(false);
     }
@@ -317,14 +390,14 @@ export default function AdminChatPanel() {
     const nextText = autoReplyText.trim();
 
     if (!nextText) {
-      setMessageError("自动回复内容不能为空。");
+      setAutoReplyError("自动回复内容不能为空。");
       setAutoReplyNotice("");
       return;
     }
 
     try {
       setAutoReplySaving(true);
-      setMessageError(null);
+      setAutoReplyError(null);
       setAutoReplyNotice("");
 
       const response = await fetch("/api/chat/admin/auto-reply", {
@@ -354,7 +427,7 @@ export default function AdminChatPanel() {
       );
       setAutoReplyNotice("自动回复设置已保存。");
     } catch (error) {
-      setMessageError(error instanceof Error ? error.message : "Failed to save auto reply settings.");
+      setAutoReplyError(error instanceof Error ? error.message : "Failed to save auto reply settings.");
       setAutoReplyNotice("");
     } finally {
       setAutoReplySaving(false);
@@ -370,14 +443,27 @@ export default function AdminChatPanel() {
   }, []);
 
   useEffect(() => {
+    activeConversationIdRef.current = selectedConversationId;
+
+    if (
+      messageRequestConversationRef.current &&
+      messageRequestConversationRef.current !== selectedConversationId
+    ) {
+      messageAbortRef.current?.abort();
+      messageRequestConversationRef.current = "";
+      messageRequestIdRef.current += 1;
+    }
+
     if (!selectedConversationId) {
       setMessages([]);
+      setHasMoreMessages(false);
       setMessagesInitialized(false);
       previousMessageCountRef.current = 0;
       return;
     }
 
     setMessages([]);
+    setHasMoreMessages(false);
     setMessagesInitialized(false);
     previousMessageCountRef.current = 0;
     forceScrollRef.current = true;
@@ -387,6 +473,14 @@ export default function AdminChatPanel() {
       markRead: document.visibilityState === "visible",
       forceScroll: true,
     });
+
+    return () => {
+      if (messageRequestConversationRef.current === selectedConversationId) {
+        messageAbortRef.current?.abort();
+        messageRequestConversationRef.current = "";
+        messageRequestIdRef.current += 1;
+      }
+    };
   }, [selectedConversationId]);
 
   useEffect(() => {
@@ -472,6 +566,7 @@ export default function AdminChatPanel() {
         loadMessages(selectedConversationId, {
           markRead: true,
           forceScroll: true,
+          forceReload: true,
         }),
       ]);
     } catch (error) {
@@ -531,7 +626,7 @@ export default function AdminChatPanel() {
               <div className="text-sm font-semibold text-slate-900">{conversations.length}</div>
             </div>
             <div className="rounded-[12px] bg-slate-100 px-3 py-2 text-center text-xs text-slate-600">
-              <div className="text-[11px] text-slate-400">未读</div>
+              <div className="text-[11px] text-slate-400">未读消息</div>
               <div className="text-sm font-semibold text-slate-900">{unreadCount}</div>
             </div>
             <div className="rounded-[12px] bg-slate-100 px-3 py-2 text-center text-xs text-slate-600">
@@ -565,6 +660,28 @@ export default function AdminChatPanel() {
                 className="w-full bg-transparent text-sm text-slate-900 outline-none placeholder:text-slate-400"
               />
             </div>
+          </div>
+
+          <div className="mb-3 flex shrink-0 gap-2" aria-label="会话筛选">
+            {([
+              ["all", "全部"],
+              ["unread", "未读"],
+              ["closed", "已关闭"],
+            ] as const).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={conversationFilter === value}
+                onClick={() => setConversationFilter(value)}
+                className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  conversationFilter === value
+                    ? "border-fuchsia-200 bg-fuchsia-50 text-fuchsia-700"
+                    : "border-slate-200 bg-white/70 text-slate-500 hover:bg-white"
+                }`}
+              >
+                {label}{value === "unread" ? ` ${unreadConversationCount}` : ""}
+              </button>
+            ))}
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto pr-1">
@@ -686,7 +803,10 @@ export default function AdminChatPanel() {
               />
 
               {autoReplyNotice ? (
-                <div className="mt-2 text-xs font-medium text-emerald-600">{autoReplyNotice}</div>
+                <div role="status" className="mt-2 text-xs font-medium text-emerald-600">{autoReplyNotice}</div>
+              ) : null}
+              {autoReplyError ? (
+                <div role="alert" className="mt-2 text-xs font-medium text-rose-700">{autoReplyError}</div>
               ) : null}
             </div>
           </div>
@@ -750,6 +870,25 @@ export default function AdminChatPanel() {
               </div>
             ) : (
               <div className="space-y-3">
+                {hasMoreMessages ? (
+                  <div className="sticky top-0 z-10 flex justify-center pb-2">
+                    <button
+                      type="button"
+                      disabled={loadingOlderMessages}
+                      onClick={() => {
+                        const firstMessage = messages[0];
+                        if (!firstMessage) return;
+                        void loadMessages(selectedConversationId, {
+                          older: true,
+                          before: firstMessage,
+                        });
+                      }}
+                      className="rounded-full border border-slate-200 bg-white/90 px-4 py-2 text-xs font-semibold text-slate-600 shadow-sm transition hover:bg-white disabled:cursor-wait disabled:opacity-60"
+                    >
+                      {loadingOlderMessages ? "加载中…" : "加载更早消息"}
+                    </button>
+                  </div>
+                ) : null}
                 {messages.map((message) => {
                   const isAdmin = message.senderRole === "admin";
 
@@ -797,6 +936,13 @@ export default function AdminChatPanel() {
                 }
                 rows={4}
                 maxLength={MAX_ADMIN_REPLY_LENGTH}
+                aria-label="客服回复"
+                onKeyDown={(event) => {
+                  if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+                    event.preventDefault();
+                    void handleReply();
+                  }
+                }}
                 disabled={!selectedConversationId || selectedConversation?.status === "closed"}
                 className="min-h-[88px] w-full resize-none rounded-[20px] border border-white/50 bg-white/78 px-4 py-3 pr-16 text-sm text-slate-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.7)] outline-none backdrop-blur-sm transition-all duration-200 focus:border-fuchsia-300 focus:bg-white disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400"
               />
