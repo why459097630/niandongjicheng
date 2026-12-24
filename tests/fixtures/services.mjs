@@ -12,7 +12,7 @@ function user(account) {
     app_metadata: { provider: "google", providers: ["google"] }, user_metadata: {} };
 }
 function reset() {
-  return { tables: {}, cloud: {}, reservations: {}, renewals: {}, paypal: {}, calls: [], faults: {}, counter: 0 };
+  return { tables: {}, cloud: {}, reservations: {}, renewals: {}, paypal: {}, objects: {}, calls: [], faults: {}, counter: 0 };
 }
 let state = reset();
 const json = (res, status, data, headers = {}) => {
@@ -126,6 +126,10 @@ function rpc(cloud, name, args) {
 async function handler(req, res, cloud) {
   const url = new URL(req.url, "http://localhost");
   const path = decodeURIComponent(url.pathname);
+  res.setHeader("access-control-allow-origin", "*");
+  res.setHeader("access-control-allow-headers", "*");
+  res.setHeader("access-control-allow-methods", "GET,POST,PATCH,PUT,DELETE,HEAD,OPTIONS");
+  if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
   if (path === "/__fixture/reset" && req.method === "POST") { state = reset(); return json(res,200,{ok:true}); }
   if (path === "/__fixture/state") return json(res,200,state);
   if (path === "/__fixture/seed" && req.method === "POST") {
@@ -136,10 +140,28 @@ async function handler(req, res, cloud) {
   if (path === "/__fixture/fault" && req.method === "POST") {
     const data = await body(req); state.faults[data.key] = data.count || 1; return json(res,200,{ok:true});
   }
+  const fault = req.method + " " + path;
+  const faultKey = Object.keys(state.faults).find(k => state.faults[k] > 0 &&
+    (k === fault || (k.endsWith("*") && fault.startsWith(k.slice(0,-1)))));
+  if (faultKey) { state.faults[faultKey]--; return fail(res); }
+  if (path.startsWith("/storage/v1/object/")) {
+    const key = path.replace("/storage/v1/object/public/", "").replace("/storage/v1/object/", "");
+    if (req.method === "GET") {
+      const object = state.objects[key];
+      if (!object) return fail(res, "Object not found", 404);
+      res.writeHead(200, { "content-type": object.type });
+      return res.end(Buffer.from(object.bytes, "base64"));
+    }
+    if (req.method === "POST" || req.method === "PUT") {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      state.objects[key] = { type: req.headers["content-type"] || "application/octet-stream",
+        bytes: Buffer.concat(chunks).toString("base64") };
+      return json(res, 200, { Key: key });
+    }
+  }
   const input = ["POST","PATCH","PUT"].includes(req.method) ? await body(req) : null;
   state.calls.push({ cloud, method: req.method, path, query: url.search });
-  const fault = req.method + " " + path;
-  if (state.faults[fault] > 0) { state.faults[fault]--; return fail(res); }
   if (path === "/auth/v1/user") {
     const account = accountFromToken((req.headers.authorization || "").replace(/^Bearer /,""));
     return account ? json(res,200,user(account)) : fail(res,"Invalid session",401);
@@ -150,7 +172,9 @@ async function handler(req, res, cloud) {
     return json(res,200,user(account));
   }
   if (path === "/auth/v1/token") {
-    const account = Object.values(accounts).find(x => x.email === input.email);
+    const account = input.auth_code
+      ? accounts[input.auth_code.replace("fixture-", "")]
+      : Object.values(accounts).find(x => x.email === input.email);
     return account ? json(res,200,{ access_token: tokenFor(account), refresh_token: "fixture", token_type: "bearer",
       expires_in: 3600, expires_at: Math.floor(Date.now()/1000)+3600, user: user(account) }) : fail(res,"Invalid credentials",400);
   }

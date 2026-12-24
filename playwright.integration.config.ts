@@ -16,7 +16,7 @@ const env = {
 };
 export default defineConfig({
   testDir: "./tests/integration", fullyParallel: false, workers: 1, timeout: 45000,
-  use: { baseURL: "http://127.0.0.1:3201", launchOptions: process.env.NDJC_CHROMIUM_PATH
+  use: { baseURL: "http://localhost:3201", launchOptions: process.env.NDJC_CHROMIUM_PATH
     ? { executablePath: process.env.NDJC_CHROMIUM_PATH } : undefined, trace: "retain-on-failure" },
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },

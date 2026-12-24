@@ -17,7 +17,7 @@ export function session(account: Account) {
 }
 export async function signIn(context: BrowserContext, account: Account) {
   const value = "base64-" + encode(session(account));
-  await context.addCookies([{ name: "sb-127-auth-token", value, domain: "127.0.0.1", path: "/",
+  await context.addCookies([{ name: "sb-127-auth-token", value, domain: "localhost", path: "/",
     httpOnly: false, secure: false, sameSite: "Lax" }]);
 }
 export const fixtureUrl = "http://127.0.0.1:54321";

@@ -69,7 +69,7 @@ const buttonClassName =
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (_event, session) => {
+    } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (!mounted) return;
 
       setEmail(session?.user?.email || "");
@@ -84,7 +84,7 @@ const buttonClassName =
       setIsSigningIn(false);
       setIsSigningOut(false);
       setIsSwitchingAccount(false);
-      setMenuOpen(false);
+      if (event === "SIGNED_IN" || event === "SIGNED_OUT") setMenuOpen(false);
     });
 
     return () => {
