@@ -72,16 +72,6 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    if (shouldMarkRead) {
-      const { error: markReadError } = await supabase.rpc("support_mark_admin_read", {
-        p_conversation_id: conversationId,
-      });
-
-      if (markReadError) {
-        throw markReadError;
-      }
-    }
-
     let messagesQuery = supabase
       .from("support_messages")
       .select("id, sender_role, body, created_at")
@@ -102,6 +92,16 @@ export async function GET(request: NextRequest) {
     const hasMore = (messages || []).length > limit;
     const nextMessages = (messages || []).slice(0, limit).reverse();
 
+    let unreadCount: number | undefined;
+    const newest = nextMessages[nextMessages.length - 1];
+    if (shouldMarkRead && !cursorResult.cursor && newest) {
+      const { data, error } = await supabase.rpc("support_mark_read_through", {
+        p_conversation_id: conversationId, p_message_id: newest.id, p_reader: "admin",
+      });
+      if (error) throw error;
+      unreadCount = Number(data);
+    }
+
     return NextResponse.json({
       ok: true,
       messages: nextMessages.map((item) => ({
@@ -111,6 +111,7 @@ export async function GET(request: NextRequest) {
         createdAt: item.created_at,
       })),
       hasMore,
+      unreadCount,
     });
   } catch (error) {
     return NextResponse.json(

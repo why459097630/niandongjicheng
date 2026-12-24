@@ -25,9 +25,12 @@ type ChatMessage = {
   createdAt: string;
 };
 
+type InboxStats = { total: number; open: number; closed: number; unread: number; unreadConversations: number };
 type ConversationsResponse = {
   ok: boolean;
   conversations?: ConversationItem[];
+  total?: number;
+  stats?: InboxStats;
   error?: string;
 };
 
@@ -35,6 +38,7 @@ type MessagesResponse = {
   ok: boolean;
   messages?: ChatMessage[];
   hasMore?: boolean;
+  unreadCount?: number;
   duplicateSkipped?: boolean;
   error?: string;
 };
@@ -56,7 +60,7 @@ type AutoReplySettingsResponse = {
   error?: string;
 };
 
-const ADMIN_CONVERSATION_LIMIT = 100;
+const ADMIN_CONVERSATION_LIMIT = 20;
 const ADMIN_MESSAGE_LIMIT = 100;
 const MAX_ADMIN_REPLY_LENGTH = 2000;
 type ConversationFilter = "all" | "unread" | "closed";
@@ -107,7 +111,7 @@ function MetricPill({
 export default function AdminChatPanel() {
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
-  const listPollingRef = useRef(false);
+  const listRequestRef = useRef<AbortController | null>(null);
   const messageRequestIdRef = useRef(0);
   const messageRequestConversationRef = useRef("");
   const messageAbortRef = useRef<AbortController | null>(null);
@@ -119,6 +123,11 @@ export default function AdminChatPanel() {
   const sendingRef = useRef(false);
 
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
+  const [selectedSnapshot, setSelectedSnapshot] = useState<ConversationItem | null>(null);
+  const [inboxStats, setInboxStats] = useState<InboxStats | null>(null);
+  const [totalConversations, setTotalConversations] = useState(0);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [searchQuery, setSearchQuery] = useState("");
   const [selectedConversationId, setSelectedConversationId] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
@@ -144,8 +153,9 @@ export default function AdminChatPanel() {
   const reply = selectedConversationId ? replyDrafts[selectedConversationId] || "" : "";
 
   const selectedConversation = useMemo(
-    () => conversations.find((item) => item.id === selectedConversationId) || null,
-    [conversations, selectedConversationId]
+    () => conversations.find((item) => item.id === selectedConversationId) ||
+      (selectedSnapshot?.id === selectedConversationId ? selectedSnapshot : null),
+    [conversations, selectedConversationId, selectedSnapshot]
   );
 
   const filteredConversations = useMemo(() => {
@@ -170,57 +180,48 @@ export default function AdminChatPanel() {
     });
   }, [conversations, conversationFilter, search]);
 
-  const openCount = conversations.filter((item) => item.status === "open").length;
-  const unreadCount = conversations.reduce((sum, item) => sum + item.adminUnreadCount, 0);
-  const unreadConversationCount = conversations.filter((item) => item.adminUnreadCount > 0).length;
-  const closedCount = conversations.filter((item) => item.status === "closed").length;
+  const openCount = inboxStats?.open ?? conversations.filter((item) => item.status === "open").length;
+  const unreadCount = inboxStats?.unread ?? conversations.reduce((sum, item) => sum + item.adminUnreadCount, 0);
+  const unreadConversationCount = inboxStats?.unreadConversations ?? conversations.filter((item) => item.adminUnreadCount > 0).length;
+  const closedCount = inboxStats?.closed ?? conversations.filter((item) => item.status === "closed").length;
 
-  const loadConversations = async (keepSelection = true) => {
-    if (listPollingRef.current) return;
-
+  const loadConversations = useCallback(async (keepSelection = true, force = false) => {
+    if (listRequestRef.current && !force) return;
+    if (force) listRequestRef.current?.abort();
+    const controller = new AbortController();
+    listRequestRef.current = controller;
     try {
-      listPollingRef.current = true;
-
-      if (!keepSelection) {
-        setLoadingList(true);
-      }
-
-      const response = await fetch(
-        `/api/chat/admin/conversations?limit=${ADMIN_CONVERSATION_LIMIT}`,
-        {
-          method: "GET",
-          cache: "no-store",
-        }
-      );
-
-      const json = (await response.json()) as ConversationsResponse;
-
-      if (!response.ok || !json.ok) {
-        throw new Error(json.error || "Failed to load conversations.");
-      }
-
-      const nextConversations = json.conversations || [];
-      setConversations(nextConversations);
-      setListError(null);
-
-      setSelectedConversationId((prev) => {
-        if (nextConversations.length === 0) {
-          return "";
-        }
-
-        if (keepSelection && prev && nextConversations.some((item) => item.id === prev)) {
-          return prev;
-        }
-
-        return nextConversations[0].id;
+      if (!keepSelection) setLoadingList(true);
+      const params = new URLSearchParams({
+        limit: String(ADMIN_CONVERSATION_LIMIT), offset: String(pageIndex * ADMIN_CONVERSATION_LIMIT),
+        filter: conversationFilter, q: searchQuery,
       });
+      const response = await fetch(`/api/chat/admin/conversations?${params}`, {
+        cache: "no-store", signal: controller.signal,
+      });
+      const json = (await response.json()) as ConversationsResponse;
+      if (!response.ok || !json.ok) throw new Error(json.error || "Failed to load conversations.");
+      if (controller.signal.aborted) return;
+      const next = json.conversations || [];
+      setConversations(next);
+      setInboxStats(json.stats || null);
+      const total = json.total ?? next.length;
+      setTotalConversations(total);
+      if (pageIndex > 0 && pageIndex * ADMIN_CONVERSATION_LIMIT >= total) {
+        setPageIndex(Math.max(0, Math.ceil(total / ADMIN_CONVERSATION_LIMIT) - 1));
+      }
+      setListError(null);
+      setSelectedConversationId(prev => keepSelection && prev ? prev : next[0]?.id || "");
+      setSelectedSnapshot(prev => next.find(item => item.id === activeConversationIdRef.current) || prev);
     } catch (error) {
-      setListError(error instanceof Error ? error.message : "Failed to load conversations.");
+      if (!controller.signal.aborted) setListError(error instanceof Error ? error.message : "Failed to load conversations.");
     } finally {
-      listPollingRef.current = false;
-      setLoadingList(false);
+      if (listRequestRef.current === controller) {
+        listRequestRef.current = null;
+        setLoadingList(false);
+      }
     }
-  };
+  }, [pageIndex, conversationFilter, searchQuery]);
 
   const loadMessages = async (
     conversationId: string,
@@ -318,7 +319,7 @@ export default function AdminChatPanel() {
             item.id === conversationId
               ? {
                   ...item,
-                  adminUnreadCount: 0,
+                  adminUnreadCount: json.unreadCount ?? 0,
                 }
               : item
           )
@@ -445,8 +446,22 @@ export default function AdminChatPanel() {
   }, [loadAutoReplySettings]);
 
   useEffect(() => {
-    void loadConversations(false);
-  }, []);
+    const timer = window.setTimeout(() => {
+      setSearchQuery(search.trim());
+      setPageIndex(0);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    void loadConversations(true, true);
+    return () => { listRequestRef.current?.abort(); listRequestRef.current = null; };
+  }, [loadConversations]);
+
+  useEffect(() => {
+    const current = conversations.find(item => item.id === selectedConversationId);
+    if (current) setSelectedSnapshot(current);
+  }, [conversations, selectedConversationId]);
 
   useEffect(() => {
     activeConversationIdRef.current = selectedConversationId;
@@ -500,7 +515,7 @@ export default function AdminChatPanel() {
     return () => {
       window.clearInterval(listPoll);
     };
-  }, []);
+  }, [loadConversations]);
 
   useEffect(() => {
     if (!selectedConversationId) return;
@@ -612,9 +627,9 @@ export default function AdminChatPanel() {
         throw new Error(json.error || "Failed to update conversation status.");
       }
 
-      setConversations((prev) =>
-        prev.map((item) => (item.id === json.conversation?.id ? json.conversation : item))
-      );
+      const updated = json.conversation;
+      setConversations(prev => prev.map(item => item.id === updated.id ? updated : item));
+      setSelectedSnapshot(prev => prev?.id === updated.id ? updated : prev);
     } catch (error) {
       setMessageError(
         error instanceof Error ? error.message : "Failed to update conversation status."
@@ -633,7 +648,7 @@ export default function AdminChatPanel() {
           <div className="mb-3 grid grid-cols-3 gap-2">
             <div className="rounded-[12px] bg-slate-100 px-3 py-2 text-center text-xs text-slate-600">
               <div className="text-[11px] text-slate-400">总会话</div>
-              <div className="text-sm font-semibold text-slate-900">{conversations.length}</div>
+              <div className="text-sm font-semibold text-slate-900">{inboxStats?.total ?? conversations.length}</div>
             </div>
             <div className="rounded-[12px] bg-slate-100 px-3 py-2 text-center text-xs text-slate-600">
               <div className="text-[11px] text-slate-400">未读消息</div>
@@ -682,7 +697,7 @@ export default function AdminChatPanel() {
                 key={value}
                 type="button"
                 aria-pressed={conversationFilter === value}
-                onClick={() => setConversationFilter(value)}
+                onClick={() => { setConversationFilter(value); setPageIndex(0); }}
                 className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
                   conversationFilter === value
                     ? "border-fuchsia-200 bg-fuchsia-50 text-fuchsia-700"
@@ -716,6 +731,7 @@ export default function AdminChatPanel() {
                       type="button"
                       onClick={() => {
                         activeConversationIdRef.current = conversation.id;
+                        setSelectedSnapshot(conversation);
                         setSelectedConversationId(conversation.id);
                         forceScrollRef.current = true;
                       }}
@@ -764,6 +780,14 @@ export default function AdminChatPanel() {
               </div>
             )}
           </div>
+          {totalConversations > ADMIN_CONVERSATION_LIMIT && <nav aria-label="会话分页" className="mt-3 flex items-center justify-between gap-2 text-xs text-slate-600">
+            <button type="button" disabled={pageIndex === 0} onClick={() => setPageIndex(p => p - 1)}
+              className="rounded-full border border-slate-200 bg-white px-3 py-2 disabled:opacity-40">上一页</button>
+            <span>{pageIndex + 1} / {Math.max(1, Math.ceil(totalConversations / ADMIN_CONVERSATION_LIMIT))}</span>
+            <button type="button" disabled={(pageIndex + 1) * ADMIN_CONVERSATION_LIMIT >= totalConversations}
+              onClick={() => setPageIndex(p => p + 1)}
+              className="rounded-full border border-slate-200 bg-white px-3 py-2 disabled:opacity-40">下一页</button>
+          </nav>}
         </div>
 
         <div className="flex min-h-0 flex-col overflow-hidden rounded-[28px] border border-white/70 bg-white/78 shadow-[0_18px_54px_rgba(15,23,42,0.06)] backdrop-blur-2xl">

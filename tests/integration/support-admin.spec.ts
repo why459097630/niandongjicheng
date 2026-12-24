@@ -177,3 +177,33 @@ test("客服消息游标分页和无效游标", async ({ request, context }) => 
   await signIn(context, "admin");
   expect((await context.request.get("/api/chat/admin/messages", { params: { conversationId: auth.conversationId, beforeAt: "invalid" } })).status()).toBe(400);
 });
+
+test("客服收件箱跨页搜索和未读筛选，查询失败保留未读", async ({ request, context }) => {
+  const now = Date.now();
+  const conversations = Array.from({ length: 125 }, (_, i) => ({
+    id: "00000000-0000-4000-8000-" + String(i + 1).padStart(12, "0"),
+    guest_session_id: "guest-" + i, user_id: null, user_name: "Visitor " + i,
+    status: "open", last_message_at: new Date(now + i * 1000).toISOString(),
+    admin_unread_count: i === 0 ? 1 : 0, user_unread_count: 0,
+  }));
+  const message = { id: "10000000-0000-4000-8000-000000000001", conversation_id: conversations[0].id,
+    sender_role: "user", body: "Need help", created_at: new Date(now).toISOString() };
+  await seed(request, { tables: { support_conversations: conversations, support_messages: [message] } });
+  await signIn(context, "admin");
+  const list = async (params: Record<string, string>) =>
+    (await context.request.get("/api/chat/admin/conversations", { params })).json();
+  const first = await list({ limit: "20" });
+  expect(first.total).toBe(125);
+  expect(first.conversations[0].id).toBe(conversations[0].id);
+  expect((await list({ q: "Visitor 0", filter: "unread" })).total).toBe(1);
+  expect((await list({ q: "Visitor 124" })).conversations[0].id).toBe(conversations[124].id);
+  expect((await list({ offset: "20", limit: "20" })).conversations).toHaveLength(20);
+  await fault(request, "GET /rest/v1/support_messages");
+  const params = { conversationId: conversations[0].id, markRead: "1" };
+  expect((await context.request.get("/api/chat/admin/messages", { params })).status()).toBe(500);
+  expect((await state(request)).tables.support_conversations[0].admin_unread_count).toBe(1);
+  const messages = await (await context.request.get("/api/chat/admin/messages", { params })).json();
+  expect(messages.unreadCount).toBe(0);
+  expect((await state(request)).tables.support_conversations[0].admin_unread_count).toBe(0);
+  expect((await list({ filter: "unread" })).total).toBe(0);
+});

@@ -5,7 +5,6 @@ import { assertAdminAccess } from "@/lib/chat/assertAdminAccess";
 type ConversationRow = {
   id: string;
   guest_session_id: string;
-  user_id: string | null;
   user_email: string | null;
   user_name: string | null;
   source_path: string | null;
@@ -19,108 +18,36 @@ type ConversationRow = {
   updated_at: string;
 };
 
-function dedupeConversations(rows: ConversationRow[]) {
-  const map = new Map<string, ConversationRow>();
-
-  for (const item of rows) {
-    const key = item.user_id
-      ? `user:${item.user_id}`
-      : item.guest_session_id
-        ? `guest:${item.guest_session_id}`
-        : `id:${item.id}`;
-
-    const previous = map.get(key);
-
-    if (!previous) {
-      map.set(key, item);
-      continue;
-    }
-
-    const previousTime = new Date(previous.last_message_at || previous.updated_at).getTime();
-    const currentTime = new Date(item.last_message_at || item.updated_at).getTime();
-
-    if (currentTime >= previousTime) {
-      map.set(key, item);
-    }
-  }
-
-  return Array.from(map.values()).sort((a, b) => {
-    if ((b.admin_unread_count || 0) !== (a.admin_unread_count || 0)) {
-      return (b.admin_unread_count || 0) - (a.admin_unread_count || 0);
-    }
-
-    return (
-      new Date(b.last_message_at || b.updated_at).getTime() -
-      new Date(a.last_message_at || a.updated_at).getTime()
-    );
-  });
-}
-
-function normalizeLimit(raw: string | null, fallback: number, max: number) {
-  const parsed = Number(raw || fallback);
-  if (!Number.isFinite(parsed) || parsed <= 0) {
-    return fallback;
-  }
-  return Math.min(Math.floor(parsed), max);
-}
-
 export async function GET(request: NextRequest) {
+  const admin = await assertAdminAccess();
+  if (!admin.ok) return NextResponse.json({ ok: false, error: admin.error }, { status: admin.status });
+  const params = request.nextUrl.searchParams;
+  const limit = Number(params.get("limit") || 20);
+  const offset = Number(params.get("offset") || 0);
+  const filter = params.get("filter") || "all";
+  const query = (params.get("q") || "").trim();
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 ||
+      !Number.isSafeInteger(offset) || offset < 0 ||
+      !["all", "unread", "closed"].includes(filter) || query.length > 200) {
+    return NextResponse.json({ ok: false, error: "会话筛选参数无效。" }, { status: 400 });
+  }
   try {
-    const adminCheck = await assertAdminAccess();
-
-    if (!adminCheck.ok) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error: adminCheck.error,
-        },
-        { status: adminCheck.status }
-      );
-    }
-
-    const limit = normalizeLimit(request.nextUrl.searchParams.get("limit"), 100, 100);
-
-    const supabase = createAdminClient();
-
-    const { data, error } = await supabase
-      .from("support_conversations")
-      .select(
-        "id, guest_session_id, user_id, user_email, user_name, source_path, latest_source_path, status, last_message_preview, last_message_at, admin_unread_count, user_unread_count, created_at, updated_at"
-      )
-      .order("last_message_at", { ascending: false })
-      .limit(limit * 2);
-
-    if (error) {
-      throw error;
-    }
-
-    const normalized = dedupeConversations((data || []) as ConversationRow[]).slice(0, limit);
-
-    return NextResponse.json({
-      ok: true,
-      conversations: normalized.map((item) => ({
-        id: item.id,
-        guestSessionId: item.guest_session_id,
-        userEmail: item.user_email,
-        userName: item.user_name,
-        sourcePath: item.latest_source_path || item.source_path,
-        status: item.status,
-        lastMessagePreview: item.last_message_preview,
-        lastMessageAt: item.last_message_at,
-        adminUnreadCount: item.admin_unread_count,
-        userUnreadCount: item.user_unread_count,
-        createdAt: item.created_at,
-        updatedAt: item.updated_at,
-      })),
-      hasMore: (data || []).length > normalized.length,
+    const { data, error } = await createAdminClient().rpc("support_admin_inbox", {
+      p_query: query, p_filter: filter, p_offset: offset, p_limit: limit,
     });
-  } catch (error) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: error instanceof Error ? error.message : "Failed to load conversations.",
-      },
-      { status: 500 }
-    );
+    if (error) throw error;
+    const rows = (data?.conversations || []) as ConversationRow[];
+    return NextResponse.json({
+      ok: true, total: data?.total || 0, stats: data?.stats, hasMore: offset + rows.length < (data?.total || 0),
+      conversations: rows.map(item => ({
+        id: item.id, guestSessionId: item.guest_session_id, userEmail: item.user_email, userName: item.user_name,
+        sourcePath: item.latest_source_path || item.source_path, status: item.status,
+        lastMessagePreview: item.last_message_preview, lastMessageAt: item.last_message_at,
+        adminUnreadCount: item.admin_unread_count, userUnreadCount: item.user_unread_count,
+        createdAt: item.created_at, updatedAt: item.updated_at,
+      })),
+    });
+  } catch {
+    return NextResponse.json({ ok: false, error: "会话列表加载失败，请稍后重试。" }, { status: 500 });
   }
 }

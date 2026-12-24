@@ -201,6 +201,46 @@ function rpc(cloud, name, args) {
     conv.auto_reply_last_sent_for_message_id = latest.id;
     return true;
   }
+  if (name === "support_admin_inbox") {
+    const latest = new Map();
+    const rows = [...table(false, "support_conversations")].sort((a,b) =>
+      String(b.last_message_at).localeCompare(String(a.last_message_at)) || b.id.localeCompare(a.id));
+    for (const row of rows) {
+      const key = row.user_id ? "user:" + row.user_id : "guest:" + row.guest_session_id;
+      if (!latest.has(key)) latest.set(key, row);
+    }
+    const all = [...latest.values()];
+    const q = String(args.p_query || "").toLowerCase().trim();
+    const filtered = all.filter(row =>
+      (args.p_filter === "all" || (args.p_filter === "unread" && row.admin_unread_count > 0) ||
+        (args.p_filter === "closed" && row.status === "closed")) &&
+      (!q || [row.user_email, row.user_name, row.source_path, row.latest_source_path,
+        row.last_message_preview, row.status].join(" ").toLowerCase().includes(q)));
+    filtered.sort((a,b) => (b.admin_unread_count || 0) - (a.admin_unread_count || 0) ||
+      String(b.last_message_at).localeCompare(String(a.last_message_at)) || b.id.localeCompare(a.id));
+    return { total: filtered.length, conversations: filtered.slice(args.p_offset, args.p_offset + args.p_limit),
+      stats: { total: all.length, open: all.filter(x => x.status === "open").length,
+        closed: all.filter(x => x.status === "closed").length,
+        unread: all.reduce((sum,x) => sum + (x.admin_unread_count || 0), 0),
+        unreadConversations: all.filter(x => x.admin_unread_count > 0).length } };
+  }
+  if (name === "support_mark_read_through") {
+    const conv = table(false, "support_conversations").find(x => x.id === args.p_conversation_id);
+    const messages = table(false, "support_messages").filter(x => x.conversation_id === args.p_conversation_id);
+    const target = messages.find(x => x.id === args.p_message_id);
+    if (!conv || !target || !["admin", "user"].includes(args.p_reader)) throw Error("Invalid read receipt");
+    const sender = args.p_reader === "admin" ? "user" : "admin";
+    const field = args.p_reader === "admin" ? "read_by_admin_at" : "read_by_user_at";
+    for (const msg of messages) {
+      if (msg.sender_role === sender && !msg[field] &&
+          (msg.created_at < target.created_at || (msg.created_at === target.created_at && msg.id <= target.id))) {
+        msg[field] = nowIso;
+      }
+    }
+    const unread = messages.filter(x => x.sender_role === sender && !x[field]).length;
+    conv[args.p_reader + "_unread_count"] = unread;
+    return unread;
+  }
   if (name === "support_mark_user_read" || name === "support_mark_admin_read") {
     const conv = table(false,"support_conversations").find(x => x.id === args.p_conversation_id);
     if (conv) conv[name === "support_mark_user_read" ? "user_unread_count" : "admin_unread_count"] = 0;

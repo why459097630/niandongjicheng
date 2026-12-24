@@ -52,6 +52,7 @@ type MessagesResponse = {
   ok: boolean;
   messages?: ChatMessage[];
   hasMore?: boolean;
+  unreadCount?: number;
   duplicateSkipped?: boolean;
   error?: string;
 };
@@ -385,7 +386,7 @@ export default function FloatingChatWidget() {
       setLoadError(null);
 
       if (options?.markRead) {
-        setUnreadCount(0);
+        setUnreadCount(json.unreadCount ?? 0);
       }
 
       if (shouldAutoScroll) {
