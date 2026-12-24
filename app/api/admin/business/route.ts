@@ -26,11 +26,6 @@ type Store = {
   store_id: string; service_status: string; service_start_at: string | null;
   service_end_at: string | null; delete_at: string | null; created_at: string | null;
 };
-type Conversation = {
-  id: string; user_id: string | null; guest_session_id: string | null; status: string;
-  last_message_at: string | null; updated_at: string; admin_unread_count: number | null;
-};
-type Message = { id: string; conversation_id: string; sender_role: string; created_at: string };
 
 // Supabase limits each response. Read every page so totals do not silently stop at 1,000.
 async function readAll<T>(
@@ -116,37 +111,7 @@ export async function GET() {
         return { available: false, stores: [] as Store[] };
       }
     })();
-    const supportResult = (async () => {
-      try {
-        const [conversations, messages] = await Promise.all([
-          readAll<Conversation>((a, b) => web.from("support_conversations")
-            .select("id,user_id,guest_session_id,status,last_message_at,updated_at,admin_unread_count").order("id").range(a, b)),
-          readAll<Message>((a, b) => web.from("support_messages")
-            .select("id,conversation_id,sender_role,created_at").order("id").range(a, b)),
-        ]);
-        const latestMessage = new Map<string, Message>();
-        for (const message of messages) {
-          const prev = latestMessage.get(message.conversation_id);
-          if (!prev || timestamp(message.created_at) > timestamp(prev.created_at) ||
-            (message.created_at === prev.created_at && message.id > prev.id)) latestMessage.set(message.conversation_id, message);
-        }
-        const unique = new Map<string, Conversation>();
-        for (const item of conversations) {
-          const key = item.user_id ? "user:" + item.user_id : item.guest_session_id ? "guest:" + item.guest_session_id : item.id;
-          const prev = unique.get(key);
-          if (!prev || timestamp(item.last_message_at || item.updated_at) >= timestamp(prev.last_message_at || prev.updated_at)) unique.set(key, item);
-        }
-        const items = [...unique.values()];
-        return {
-          unread: items.reduce((n, item) => n + (item.admin_unread_count || 0), 0),
-          awaitingReply: items.filter(item => item.status === "open" && latestMessage.get(item.id)?.sender_role === "user").length,
-        };
-      } catch (error) {
-        console.error("Admin support summary failed", error);
-        return null;
-      }
-    })();
-    const [profiles, builds, allViews, events, orders, cloud, support] = await Promise.all([
+    const [profiles, builds, allViews, events, orders, cloud] = await Promise.all([
       readAll<Profile>((a, b) => web.from("profiles").select("id,email,created_at").order("id").range(a, b)),
       readAll<Build>((a, b) => web.from("builds")
         .select("id,user_id,app_name,store_id,status,plan,created_at,completed_at").order("id").range(a, b)),
@@ -159,7 +124,6 @@ export async function GET() {
         .select("id,user_id,store_id,order_kind,status,amount_total,currency,paid_at,processed_at,created_at")
         .eq("order_kind", "renew_cloud").order("id").range(a, b)),
       cloudResult,
-      supportResult,
     ]);
 
     const now = Date.now();
@@ -239,7 +203,7 @@ export async function GET() {
     const result: BusinessDashboard = {
       ok: true, generatedAt: new Date(now).toISOString(),
       periods: { today: summarize(bounds.today), "7d": summarize(bounds["7d"]), "30d": summarize(bounds["30d"]), all: summarize(bounds.all) },
-      cloud: cloudCounts, cloudAvailable: cloud.available, support, merchants,
+      cloud: cloudCounts, cloudAvailable: cloud.available, merchants,
     };
     return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {

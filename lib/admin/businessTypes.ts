@@ -32,6 +32,5 @@ export type BusinessDashboard = {
   periods: Record<BusinessPeriod, BusinessSummary>;
   cloud: Record<CloudState, number> & { expiring: number };
   cloudAvailable: boolean;
-  support: { unread: number; awaitingReply: number } | null;
   merchants: MerchantRecord[];
 };
