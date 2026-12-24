@@ -19,7 +19,7 @@ function normalizeBuildPriority(
   return normalizePlan(plan) === "free" ? "free" : "paid";
 }
 
-function createRunId(): string {
+export function createRunId(): string {
   const now = new Date();
   const iso = now.toISOString().replace(/[-:.]/g, "").replace(".000Z", "Z");
   const random = Math.random().toString(36).slice(2, 8).toUpperCase();
@@ -576,6 +576,7 @@ async function upsertStorePwaProfile(input: {
 export async function startPwaGeneration(
   supabase: SupabaseClient,
   input: BuildRequest,
+  options?: { startAlreadyLogged?: boolean },
 ): Promise<StartBuildResponse> {
   const appName = input.appName.trim();
   const moduleName = input.module.trim() || "feature-showcase";
@@ -605,6 +606,15 @@ export async function startPwaGeneration(
       ok: false,
       error: "userId is required for PWA generation.",
     };
+  }
+
+  if (!options?.startAlreadyLogged) {
+    await insertOperationLogOnce(supabase, {
+      userId, runId, eventName: "build_started", pagePath: "/api/start-build",
+      metadata: { source: "pwa_generation", storeId },
+    }, { dedupeSeconds: 30 }).catch(error => {
+      console.error("Unable to record generation start", error);
+    });
   }
 
   const merchantEmail = await resolveNdjcLoginEmail(
@@ -691,29 +701,6 @@ export async function startPwaGeneration(
       }`,
     );
   }
-
-  await insertOperationLogOnce(
-    supabase,
-    {
-      userId,
-      runId,
-      eventName: "build_started",
-      pagePath: "/api/start-build",
-      metadata: {
-        source: "pwa_generation",
-        runId,
-        storeId,
-        appName,
-        merchantEmail,
-        moduleName,
-        uiPackName,
-        plan,
-        pwaUrl,
-        downloadUrl,
-      },
-    },
-    { dedupeSeconds: 30 },
-  ).catch(() => null);
 
   return {
     ok: true,

@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { cloudRpc } from "@/lib/build/appCloud";
 import { provisionStore } from "@/lib/build/provisionStore";
-import { startPwaGeneration } from "@/lib/pwa/startPwaGeneration";
+import { createRunId, startPwaGeneration } from "@/lib/pwa/startPwaGeneration";
+import { insertOperationLog } from "@/lib/build/storage";
 import type { BuildRequest } from "@/lib/build/types";
 
 export class GenerationError extends Error {
@@ -33,13 +34,20 @@ export async function generateFreeHub(web: SupabaseClient, user: User, input: Bu
     existingStoreIds = (data || []).map(row => String(row.store_id));
   }
   const requestId = randomUUID();
-  const reserved = await cloudRpc("ndjc_reserve_generation", {
-    p_user_id: user.id, p_request_id: requestId, p_unlimited: unlimited, p_existing_store_ids: existingStoreIds,
-  });
-  if (!reserved) throw new GenerationError(429, "You can generate up to 3 shops in a rolling 24-hour period.");
+  const runId = createRunId();
+  // Record the submission before provisioning. A run ID links it to the eventual build.
+  await insertOperationLog(web, {
+    userId: user.id, runId, eventName: "build_started", pagePath: "/api/start-build",
+    metadata: { source: "hub_generation", requestId },
+  }).catch(error => console.error("Unable to record generation submission", error));
   let storeId: string | null = null;
+  let reserved = false;
   let generated = false;
   try {
+    reserved = !!await cloudRpc("ndjc_reserve_generation", {
+      p_user_id: user.id, p_request_id: requestId, p_unlimited: unlimited, p_existing_store_ids: existingStoreIds,
+    });
+    if (!reserved) throw new GenerationError(429, "You can generate up to 3 shops in a rolling 24-hour period.");
     const provision = await provisionStore({
       module: input.module, plan: "free", adminName: email, adminPassword: input.adminPassword,
     });
@@ -47,16 +55,23 @@ export async function generateFreeHub(web: SupabaseClient, user: User, input: Bu
     storeId = provision.storeId;
     await cloudRpc("ndjc_attach_generation", { p_request_id: requestId, p_store_id: storeId });
     const result = await startPwaGeneration(web, {
-      ...input, plan: "free", storeId, userId: user.id, merchantEmail: email,
+      ...input, plan: "free", storeId, userId: user.id, runId, merchantEmail: email,
       buildPriority: unlimited ? "admin" : "free",
-    });
+    }, { startAlreadyLogged: true });
     if (!result.ok) throw new GenerationError(400, result.error || "Generation failed.");
     generated = true;
     const activate = () => cloudRpc("ndjc_activate_store", { p_store_id: storeId, p_request_id: requestId });
     try { await activate(); } catch { await activate(); }
     return { ...result, storeId };
   } catch (error) {
-    if (!generated) await cloudRpc("ndjc_abort_generation", { p_request_id: requestId, p_store_id: storeId }).catch(console.error);
+    if (reserved && !generated) await cloudRpc("ndjc_abort_generation", { p_request_id: requestId, p_store_id: storeId }).catch(console.error);
+    if (!generated) {
+      await insertOperationLog(web, {
+        userId: user.id, runId, eventName: "build_failed", pagePath: "/api/start-build",
+        metadata: { source: "hub_generation", reason: error instanceof GenerationError ? "rejected" : "generation_error" },
+      }).catch(logError => console.error("Unable to record generation failure", logError));
+    }
     throw error;
   }
 }
+

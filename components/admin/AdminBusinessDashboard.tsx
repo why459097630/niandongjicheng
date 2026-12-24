@@ -133,31 +133,32 @@ export default function AdminBusinessDashboard({ view, onOpenMerchants }: {
       <section className="grid gap-4 lg:grid-cols-2">
         <div className={card + " p-4 md:p-5"}>
           <h2 className="text-lg font-bold">网站获客漏斗</h2>
-          <p className="mt-1 text-xs text-slate-500">各期间登录账号按步骤顺序去重。</p>
+          <p className="mt-1 text-xs text-slate-500">按访问期间归组，登录账号去重。提交和成功从新版开始记录，成功可跨天。</p>
+          {!data.cloudAvailable && <p className="mt-1 text-xs text-amber-700">云端不可用，成功数暂无法确认。</p>}
           <div className="mt-3 overflow-x-auto">
             <table className="w-full whitespace-nowrap text-left text-sm">
               <thead className="text-xs text-slate-500"><tr><th className="py-2 pr-2">步骤</th>
                 {periods.map(p => <th key={p.id} className="px-2 py-2 text-right">{p.label}</th>)}</tr></thead>
-              <tbody>{["登录访客", "打开 Builder", "开始生成", "成功生成"].map((label, index) =>
+              <tbody>{["登录访客", "打开 Builder", "提交生成", "成功生成"].map((label, index) =>
                 <tr key={label} className="border-t border-slate-100"><th scope="row" className="py-2 pr-2 font-medium text-slate-700">{label}</th>
                   {periods.map(p => { const a = data.periods[p.id].acquisition; return <td key={p.id} className="px-2 py-2 text-right tabular-nums">
-                    <span className="font-semibold text-slate-900">{number.format(a[index])}</span>
-                    <span className="block text-xs text-slate-500">{rate(a[index], a[0])}</span>
+                    <span className="font-semibold text-slate-900">{index === 3 && !data.cloudAvailable ? "—" : number.format(a[index])}</span>
+                    <span className="block text-xs text-slate-500">{index === 3 && !data.cloudAvailable ? "—" : rate(a[index], a[0])}</span>
                   </td>; })}</tr>)}</tbody>
             </table>
           </div>
         </div>
         <div className={card + " p-4 md:p-5"}>
           <h2 className="text-lg font-bold">试用转付费</h2>
-          <p className="mt-1 text-xs text-slate-500">按首次成功生成时间分组，统计这些账号至今的首次续费。</p>
+          <p className="mt-1 text-xs text-slate-500">按原定 14 天试用结束日分组，按商户 ID 统计至今成功续费，含提前续费。</p>
           <div className="mt-3 overflow-x-auto">
             <table className="w-full whitespace-nowrap text-left text-sm">
-              <thead className="text-xs text-slate-500"><tr><th className="py-2">期间</th><th className="px-2 py-2 text-right">试用商家</th><th className="px-2 py-2 text-right">首次续费</th><th className="py-2 text-right">转付费率</th></tr></thead>
+              <thead className="text-xs text-slate-500"><tr><th className="py-2">期间</th><th className="px-2 py-2 text-right">试用已结束</th><th className="px-2 py-2 text-right">已续费</th><th className="py-2 text-right">转付费率</th></tr></thead>
               <tbody>{periods.map(p => { const v = data.periods[p.id]; return <tr key={p.id} className="border-t border-slate-100">
                 <th scope="row" className="py-2 font-medium text-slate-700">{p.label}</th>
-                <td className="px-2 py-2 text-right">{number.format(v.trialMerchants)}</td>
-                <td className="px-2 py-2 text-right">{number.format(v.firstRenewedMerchants)}</td>
-                <td className="py-2 text-right font-semibold text-violet-700">{rate(v.firstRenewedMerchants, v.trialMerchants)}</td>
+                <td className="px-2 py-2 text-right">{data.cloudAvailable ? number.format(v.trialMerchants) : "—"}</td>
+                <td className="px-2 py-2 text-right">{data.cloudAvailable ? number.format(v.firstRenewedMerchants) : "—"}</td>
+                <td className="py-2 text-right font-semibold text-violet-700">{data.cloudAvailable ? rate(v.firstRenewedMerchants, v.trialMerchants) : "—"}</td>
               </tr>; })}</tbody>
             </table>
           </div>
