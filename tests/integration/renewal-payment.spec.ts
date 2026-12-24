@@ -174,3 +174,34 @@ test("付款重试遇到退款或已发放标记时不领取订单", async ({ co
     expect((await state(request)).cloud.stores[0].service_end_at).toBe(end);
   }
 });
+
+test("支付后台在退款响应丢失后核对并完成退款", async ({ page, context, request }) => {
+  await setup(request);
+  const s = await state(request);
+  const paypal = { "PAYPAL-1": { id: "PAYPAL-1", status: "COMPLETED",
+    purchase_units: [{ amount: { currency_code: "USD", value: "49.00" } }] } };
+  const now = new Date().toISOString();
+  const order = { id: orderId, user_id: ids.alice, order_kind: "renew_cloud", store_id: storeId, renew_id: "30d",
+    status: "manual_review_required", compensation_status: "manual_review_required", paid_at: now,
+    amount_total: 4900, currency: "usd", price_id: "paypal:renew_cloud:30d",
+    stripe_payment_intent_id: "CAPTURE-PAYPAL-1", created_at: now, updated_at: now };
+  await seed(request, { paypal, tables: { ...s.tables, web_stripe_orders: [order] } });
+  await signIn(context, "admin");
+  await page.goto("/admin");
+  await page.getByRole("button", { name: "支付处理" }).click();
+  await page.getByRole("button", { name: "申请退款" }).click();
+  await page.getByRole("textbox", { name: "退款原因" }).fill("Unable to fulfill");
+  await fault(request, "POST /__paypal/v2/payments/captures/CAPTURE-PAYPAL-1/refund");
+  await page.getByRole("button", { name: "确认退款" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "退款结果待核对" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "核对退款结果" })).toBeVisible();
+  expect((await state(request)).tables.web_stripe_orders[0].status).toBe("refund_pending");
+  await page.getByRole("button", { name: "核对退款结果" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "退款已完成" })).toBeVisible();
+  await page.getByRole("button", { name: "已退款", exact: true }).click();
+  await expect(page.getByText("云端续费", { exact: true })).toBeVisible();
+  const final = await state(request);
+  expect(final.tables.web_stripe_orders[0].status).toBe("refunded");
+  expect(final.cloud.stores[0].service_end_at).toBe(end);
+  expect(Object.keys(final.refunds || {})).toHaveLength(1);
+});

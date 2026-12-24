@@ -39,6 +39,8 @@ test("收件箱跨页搜索、未读优先与身份去重", async () => {
   assert.equal((await inbox("", "unread", 0, 20)).total, 1);
   assert.equal((await inbox("", "closed", 0, 20)).total, 0);
   assert.notEqual((await inbox("", "all", 20, 20)).conversations[0].id, first.conversations[0].id);
+  await db.exec("update public.support_conversations set source_path='/original-page', latest_source_path='/latest-page' where guest_session_id='guest-125'");
+  assert.equal((await inbox("/original-page", "all", 0, 20)).conversations[0].guest_session_id, "guest-125");
 });
 
 test("已读只覆盖已返回的消息，后到消息仍未读", async () => {

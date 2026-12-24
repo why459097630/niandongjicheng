@@ -93,6 +93,7 @@ export default function AdminChatPanel() {
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const listRequestRef = useRef<AbortController | null>(null);
+  const loadConversationsRef = useRef<((keepSelection?: boolean, force?: boolean) => Promise<void>) | null>(null);
   const messageRequestIdRef = useRef(0);
   const messageRequestConversationRef = useRef("");
   const messageAbortRef = useRef<AbortController | null>(null);
@@ -141,28 +142,6 @@ export default function AdminChatPanel() {
     [conversations, selectedConversationId, selectedSnapshot]
   );
 
-  const filteredConversations = useMemo(() => {
-    const keyword = search.trim().toLowerCase();
-
-    return conversations.filter((conversation) => {
-      if (conversationFilter === "unread" && conversation.adminUnreadCount === 0) return false;
-      if (conversationFilter === "closed" && conversation.status !== "closed") return false;
-      if (!keyword) return true;
-
-      const haystack = [
-        conversation.userEmail || "",
-        conversation.userName || "",
-        conversation.sourcePath || "",
-        conversation.lastMessagePreview || "",
-        conversation.status || "",
-      ]
-        .join(" ")
-        .toLowerCase();
-
-      return haystack.includes(keyword);
-    });
-  }, [conversations, conversationFilter, search]);
-
   const openCount = inboxStats?.open ?? conversations.filter((item) => item.status === "open").length;
   const unreadCount = inboxStats?.unread ?? conversations.reduce((sum, item) => sum + item.adminUnreadCount, 0);
   const unreadConversationCount = inboxStats?.unreadConversations ?? conversations.filter((item) => item.adminUnreadCount > 0).length;
@@ -206,6 +185,7 @@ export default function AdminChatPanel() {
       }
     }
   }, [pageIndex, conversationFilter, searchQuery]);
+  loadConversationsRef.current = loadConversations;
 
   const loadMessages = async (
     conversationId: string,
@@ -297,7 +277,9 @@ export default function AdminChatPanel() {
         setHasMoreMessages(!!json.hasMore);
       }
 
-      if (options?.markRead) {
+      if (options?.markRead && json.unreadCount !== undefined) {
+        // Refresh the server-filtered page and totals after acknowledging messages.
+        void loadConversationsRef.current?.(true, true);
         setConversations((prev) =>
           prev.map((item) =>
             item.id === conversationId
@@ -440,7 +422,6 @@ export default function AdminChatPanel() {
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setSearchQuery(search.trim());
-      setPageIndex(0);
     }, 250);
     return () => window.clearTimeout(timer);
   }, [search]);
@@ -688,7 +669,7 @@ export default function AdminChatPanel() {
         <p className="mt-1 text-xs text-slate-500">未读会话优先显示</p>
         <div className="mt-4 flex items-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-3 focus-within:border-slate-500">
           <Search className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
-          <input value={search} onChange={e => setSearch(e.target.value)} aria-label="搜索会话"
+          <input value={search} onChange={e => { setSearch(e.target.value); setPageIndex(0); }} aria-label="搜索会话"
             placeholder="搜索邮箱、页面或消息内容..."
             className="min-w-0 flex-1 bg-transparent py-2.5 text-sm text-slate-900 outline-none placeholder:text-slate-400" />
         </div>
@@ -704,8 +685,8 @@ export default function AdminChatPanel() {
         <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
           {loadingList ? <p role="status" className="text-sm text-slate-500">正在加载会话…</p> :
             listError ? <p role="alert" className="rounded-2xl bg-red-50 p-3 text-sm text-red-700">{listError}</p> :
-            filteredConversations.length === 0 ? <p className="rounded-2xl bg-slate-50 p-4 text-sm text-slate-500">No matching conversations.</p> :
-            filteredConversations.map(conversation => {
+            conversations.length === 0 ? <p className="rounded-2xl bg-slate-50 p-4 text-sm text-slate-500">No matching conversations.</p> :
+            conversations.map(conversation => {
               const active = conversation.id === selectedConversationId;
               return <button key={conversation.id} type="button" data-testid="support-conversation" aria-pressed={active}
                 onClick={() => {

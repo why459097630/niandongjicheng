@@ -97,5 +97,5 @@ test("退款失败保留原因，待核对退款禁止重复发起", async ({ pa
   await page.getByRole("button", { name: "刷新" }).click();
   await expect(page.getByText("退款结果需要人工核对", { exact: false })).toBeVisible();
   await expect(page.getByRole("button", { name: "申请退款" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "查询退款状态" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "查询退款状态" })).toBeVisible();
 });

@@ -63,7 +63,7 @@ function OrderCard({ order, busy, onAction }: {
     <div className="mt-3 flex flex-wrap items-center gap-2">
       {canRetry && <button className={primary} disabled={busy} onClick={() => void onAction(order.id, "retry")}>重试处理</button>}
       {canRefund && <button className={button + " text-red-700"} disabled={busy} onClick={() => setRefundOpen(!refundOpen)}>申请退款</button>}
-      {category === "refund_pending" && !refundNeedsReview && <button className={button} disabled={busy} onClick={() => void onAction(order.id, "reconcile")}>
+      {category === "refund_pending" && (order.provider_refund_id || order.stripe_refund_id || !refundNeedsReview) && <button className={button} disabled={busy} onClick={() => void onAction(order.id, "reconcile")}>
         {order.provider_refund_id || order.stripe_refund_id ? "查询退款状态" : "核对退款结果"}
       </button>}
       {refundNeedsReview && <p role="alert" className="text-sm font-medium text-amber-800">

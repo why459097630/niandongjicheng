@@ -225,3 +225,21 @@ test("访客逐字输入和修改邮箱时保持联系表单可用", async ({ pa
   await expect.poll(async () => (await state(request)).tables.support_conversations
     ?.some((row: any) => row.user_email === "updated@example.com")).toBeTruthy();
 });
+
+test("搜索原始来源时保留服务端返回的会话", async ({ page, context, request }) => {
+  const boot = await (await request.post("/api/chat/bootstrap", { data: { guestSessionId: "source-search-guest" } })).json();
+  const auth = { conversationId: boot.conversation.id, guestSessionId: boot.conversation.guestSessionId,
+    accessToken: boot.conversation.accessToken };
+  expect((await request.post("/api/chat/messages", { data: { ...auth, body: "Source search question" } })).status()).toBe(200);
+  const s = await state(request);
+  const rows = s.tables.support_conversations.map((row: any) => ({
+    ...row, source_path: "/original-page", latest_source_path: "/latest-page",
+  }));
+  await seed(request, { tables: { ...s.tables, support_conversations: rows } });
+  await signIn(context, "admin");
+  await page.goto("/admin");
+  await page.getByRole("button", { name: "客服聊天" }).click();
+  await page.getByLabel("搜索会话").fill("/original-page");
+  await expect(page.getByRole("button", { name: /Source search question/ })).toBeVisible();
+  await expect(page.getByText("/latest-page", { exact: true })).toBeVisible();
+});

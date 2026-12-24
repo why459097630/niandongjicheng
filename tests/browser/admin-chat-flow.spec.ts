@@ -38,10 +38,16 @@ test("Admin 收件箱支持查看、回复、历史分页和关闭会话", async
   }];
 
   await page.route("**/api/admin/access", route => route.fulfill({ json: { ok: true, isAdmin: true } }));
-  await page.route("**/api/chat/admin/conversations?*", route => route.fulfill({ json: {
-    ok: true,
-    conversations: [conversation(currentStatus, currentUnread)],
-  } }));
+  await page.route("**/api/chat/admin/conversations?*", route => {
+    const params = new URL(route.request().url()).searchParams;
+    const item = conversation(currentStatus, currentUnread);
+    const q = (params.get("q") || "").toLowerCase();
+    const filter = params.get("filter");
+    const matches = (!q || [item.userEmail, item.userName, item.sourcePath, item.lastMessagePreview, item.status]
+      .join(" ").toLowerCase().includes(q)) &&
+      (filter !== "unread" || item.adminUnreadCount > 0) && (filter !== "closed" || item.status === "closed");
+    return route.fulfill({ json: { ok: true, conversations: matches ? [item] : [] } });
+  });
   await page.route("**/api/chat/admin/messages?*", async route => {
     const url = new URL(route.request().url());
     if (url.searchParams.get("markRead") === "1") currentUnread = 0;
