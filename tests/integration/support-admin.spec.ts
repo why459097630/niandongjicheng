@@ -80,9 +80,13 @@ test("后台运营、商家与支付页面可切换，订单筛选校验生效",
   await signIn(context, "admin");
   await page.goto("/admin");
   await expect(page.getByRole("heading", { name: "运营后台" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "网站访客" })).toBeVisible();
   await expect(page.getByText("统计数据加载失败", { exact: false })).toHaveCount(0);
   await fault(request, "GET /rest/v1/profiles");
+  const failedRefresh = page.waitForResponse(response =>
+    new URL(response.url()).pathname === "/api/admin/business" && response.status() === 500);
   await page.getByRole("button", { name: "刷新" }).click();
+  await failedRefresh;
   await expect(page.getByText("统计数据加载失败，请稍后重试。")).toBeVisible();
   await page.getByRole("button", { name: "刷新" }).click();
   await expect(page.getByText("统计数据加载失败，请稍后重试。")).toHaveCount(0);
