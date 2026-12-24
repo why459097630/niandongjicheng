@@ -165,7 +165,7 @@ test("付款重试遇到退款或已发放标记时不领取订单", async ({ co
     price_id: "paypal:renew_cloud:30d", stripe_payment_intent_id: "CAPTURE-1",
     amount_total: 4900, currency: "usd",
   };
-  for (const marker of ["refund_started_at", "provider_refund_id", "stripe_refund_id", "renewal_applied_at", "build_started_at"]) {
+  for (const marker of ["refund_started_at", "provider_refund_id", "stripe_refund_id", "build_started_at"]) {
     await seed(request, { tables: { web_stripe_orders: [{ ...base, [marker]: "present" }] } });
     const response = await context.request.post("/api/admin/orders/retry", { data: { orderId } });
     expect(response.status()).toBe(409);
@@ -225,4 +225,71 @@ test("并发创建续费只保留一笔，付款按订单保存的报价核对",
   const response = await context.request.post("/api/paypal/capture-order", { data: { paypalOrderId: paypal.id } });
   expect(await response.json()).toMatchObject({ ok: true, processed: true });
   expect((await state(request)).tables.web_stripe_orders[0].amount_total).toBe(3900);
+});
+
+test("扣款响应丢失后恢复任务核对并只发放一次", async ({ context, request }) => {
+  await setup(request);
+  await signIn(context, "alice");
+  const created = await context.request.post("/api/paypal/create-renew-order", { data: { storeId, renewId: "30d" } });
+  const { paypalOrderId } = await created.json();
+  const s = await state(request);
+  const order = s.tables.web_stripe_orders[0];
+  const provider = s.paypal[paypalOrderId];
+  provider.status = "COMPLETED";
+  provider.purchase_units[0].payments = { captures: [{ id: "CAPTURE-" + paypalOrderId,
+    status: "COMPLETED", amount: { currency_code: "USD", value: "49.00" } }] };
+  order.capture_attempted_at = order.next_capture_check_at = new Date(Date.now() - 60000).toISOString();
+  await seed(request, { tables: s.tables, paypal: s.paypal });
+  const recover = () => request.get("/api/stripe/compensate", { headers: { Authorization: "Bearer fixture-cron-secret" } });
+  expect((await recover()).status()).toBe(200);
+  let result = await state(request);
+  expect(result.tables.web_stripe_orders[0].status).toBe("processed");
+  const renewed = result.cloud.stores[0].service_end_at;
+  expect(Date.parse(renewed) - Date.parse(end)).toBe(30 * 86400000);
+  expect((await recover()).status()).toBe(200);
+  result = await state(request);
+  expect(result.cloud.stores[0].service_end_at).toBe(renewed);
+});
+
+test("已发放订单只补写状态，后台禁止退款且不重复发放", async ({ page, context, request }) => {
+  await setup(request);
+  const order = { id: orderId, user_id: ids.alice, order_kind: "renew_cloud", store_id: storeId,
+    renew_id: "30d", status: "manual_review_required", compensation_status: "manual_review_required",
+    paid_at: new Date().toISOString(), renewal_applied_at: new Date().toISOString(),
+    price_id: "paypal:renew_cloud:30d", stripe_payment_intent_id: "CAPTURE-1",
+    amount_total: 4900, currency: "usd", updated_at: new Date().toISOString() };
+  await seed(request, { tables: { web_stripe_orders: [order] } });
+  await signIn(context, "admin");
+  await page.goto("/admin");
+  await page.getByRole("button", { name: "支付处理" }).click();
+  await expect(page.getByRole("button", { name: "申请退款" })).toHaveCount(0);
+  await page.getByRole("button", { name: "补写完成状态" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "订单处理完成" })).toBeVisible();
+  const result = await state(request);
+  expect(result.tables.web_stripe_orders[0]).toMatchObject({ status: "processed", compensation_status: "none" });
+  expect(result.cloud.stores[0].service_end_at).toBe(end);
+  expect(result.calls.filter((c: any) => c.path.includes("/rpc/apply_cloud_renewal"))).toHaveLength(0);
+});
+
+test("发放失败显示处理中，定时重试成功后只延长一次", async ({ page, context, request }) => {
+  await setup(request);
+  await signIn(context, "alice");
+  const created = await context.request.post("/api/paypal/create-renew-order", { data: { storeId, renewId: "30d" } });
+  const { paypalOrderId } = await created.json();
+  const s = await state(request);
+  s.paypal[paypalOrderId].status = "APPROVED";
+  await seed(request, { paypal: s.paypal });
+  await fault(request, "POST /rest/v1/rpc/apply_cloud_renewal");
+  await page.goto("/renew-cloud?paypalSuccess=1&token=" + paypalOrderId + "&renewId=30d&storeId=" + storeId);
+  await expect(page.getByText("Payment is being processed. Please refresh this page shortly.")).toBeVisible();
+  expect(page.url()).not.toContain("renewed=1");
+  const failed = await state(request);
+  expect(failed.tables.web_stripe_orders[0].compensation_status).toBe("pending_retry");
+  expect(failed.cloud.stores[0].service_end_at).toBe(end);
+  failed.tables.web_stripe_orders[0].next_retry_at = new Date(Date.now() - 60000).toISOString();
+  await seed(request, { tables: failed.tables });
+  expect((await request.get("/api/stripe/compensate", { headers: { Authorization: "Bearer fixture-cron-secret" } })).status()).toBe(200);
+  const completed = await state(request);
+  expect(completed.tables.web_stripe_orders[0]).toMatchObject({ status: "processed", compensation_status: "none" });
+  expect(Date.parse(completed.cloud.stores[0].service_end_at) - Date.parse(end)).toBe(30 * 86400000);
 });

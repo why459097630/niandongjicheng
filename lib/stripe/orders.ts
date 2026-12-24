@@ -50,6 +50,8 @@ export type StripeOrderRecord = {
   currency: string | null;
   price_id: string | null;
   checkout_completed_at: string | null;
+  capture_attempted_at?: string | null;
+  next_capture_check_at?: string | null;
   paid_at: string | null;
   failed_at: string | null;
   canceled_at: string | null;
@@ -213,6 +215,18 @@ export async function attachStripeSessionToOrder(
     throw new Error("Stripe order is not in a state that can attach a checkout session.");
   }
 }
+export async function recordPayPalCaptureAttempt(orderId: string): Promise<void> {
+  const db = getServiceSupabase();
+  const now = new Date();
+  const { data, error } = await db.from("web_stripe_orders").update({
+    capture_attempted_at: now.toISOString(),
+    next_capture_check_at: new Date(now.getTime() + 5 * 60000).toISOString(),
+  }).eq("id", orderId).eq("status", "checkout_created").is("paid_at", null)
+    .select("id").maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error("Order state changed before capture.");
+}
+
 export async function syncOrderCheckoutSnapshot(input: {
   orderId: string;
   stripeSessionId: string;
@@ -469,21 +483,15 @@ export async function clearOrderPayload(orderId: string): Promise<void> {
 }
 
 export async function completeOrder(orderId: string): Promise<void> {
-  const supabase = getServiceSupabase();
-
-  const { error } = await supabase
-    .from("web_stripe_orders")
-    .update({
-      status: "processed",
-      processed_at: new Date().toISOString(),
-      error: null,
-    })
-    .eq("id", orderId)
-    .in("status", ["paid", "processing", "processed"]);
-
-  if (error) {
-    throw new Error(error.message);
-  }
+  const db = getServiceSupabase();
+  const { data, error } = await db.from("web_stripe_orders").update({
+    status: "processed", processed_at: new Date().toISOString(), error: null,
+    compensation_status: "none", compensation_note: null, next_retry_at: null,
+    next_capture_check_at: null,
+  }).eq("id", orderId).in("status", ["paid", "processing", "processed"])
+    .select("id").maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error("Order state changed before completion.");
 }
 
 export async function failOrder(

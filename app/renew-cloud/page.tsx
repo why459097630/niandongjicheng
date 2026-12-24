@@ -318,8 +318,6 @@ useEffect(() => {
           return;
         }
 
-        window.sessionStorage.setItem(captureKey, "1");
-
         const response = await fetch("/api/paypal/capture-order", {
           method: "POST",
           headers: {
@@ -339,6 +337,14 @@ useEffect(() => {
           window.sessionStorage.removeItem(captureKey);
           throw new Error(data?.error || "Failed to capture PayPal renewal payment.");
         }
+
+        if (!data.processed) {
+          window.sessionStorage.removeItem(captureKey);
+          throw new Error(data.orderStatus === "manual_review_required"
+            ? "Payment requires review. Please contact support."
+            : "Payment is being processed. Please refresh this page shortly.");
+        }
+        window.sessionStorage.setItem(captureKey, "1");
 
         const finalStoreId =
           typeof data?.storeId === "string" && data.storeId.trim()

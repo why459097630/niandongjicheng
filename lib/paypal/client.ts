@@ -161,6 +161,7 @@ export function getPayPalApprovalUrl(order: PayPalOrderCreateResponse): string {
 
 export async function capturePayPalOrder(
   paypalOrderId: string,
+  requestId: string,
 ): Promise<PayPalCaptureResponse> {
   const accessToken = await getPayPalAccessToken();
 
@@ -172,6 +173,7 @@ export async function capturePayPalOrder(
         Authorization: `Bearer ${accessToken}`,
         "Content-Type": "application/json",
         Prefer: "return=representation",
+        "PayPal-Request-Id": requestId,
       },
       cache: "no-store",
     },

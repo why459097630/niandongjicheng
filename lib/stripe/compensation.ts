@@ -170,8 +170,8 @@ async function claimOrderForAutoRetry(
     .is("refund_started_at", null)
     .is("provider_refund_id", null)
     .is("stripe_refund_id", null)
-    .is("renewal_applied_at", null)
-    .is("build_started_at", null)
+    .not("paid_at", "is", null)
+    .or("and(order_kind.eq.renew_cloud,build_started_at.is.null),and(order_kind.eq.generate_app,renewal_applied_at.is.null)")
     .select("*")
     .maybeSingle();
 
@@ -212,8 +212,8 @@ async function claimOrderForManualRetry(
     .is("refund_started_at", null)
     .is("provider_refund_id", null)
     .is("stripe_refund_id", null)
-    .is("renewal_applied_at", null)
-    .is("build_started_at", null)
+    .not("paid_at", "is", null)
+    .or("and(order_kind.eq.renew_cloud,build_started_at.is.null),and(order_kind.eq.generate_app,renewal_applied_at.is.null)")
     .select("*")
     .maybeSingle();
 
@@ -563,6 +563,16 @@ export async function processStripeOrderById(
   }
 
   try {
+    const marked = claimedOrder.order_kind === "renew_cloud"
+      ? Boolean(claimedOrder.renewal_applied_at) : Boolean(claimedOrder.build_started_at);
+    if (marked) {
+      await clearOrderPayload(claimedOrder.id);
+      await completeOrder(claimedOrder.id);
+      return { ok: true, orderId: claimedOrder.id, status: "processed" };
+    }
+    if (claimedOrder.renewal_applied_at || claimedOrder.build_started_at) {
+      throw new Error("Unexpected fulfillment marker. Manual review required.");
+    }
     if (claimedOrder.order_kind === "renew_cloud") {
       await executeRenewOrder(claimedOrder);
 

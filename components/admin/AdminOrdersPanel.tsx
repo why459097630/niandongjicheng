@@ -37,7 +37,9 @@ function OrderCard({ order, busy, onAction }: {
   const category = getOrderCategory(order);
   const provider = getPaymentProvider(order);
   const canRetry = category === "review" && !order.refund_started_at && !order.provider_refund_id &&
-    !order.stripe_refund_id && !order.renewal_applied_at && !order.build_started_at;
+    !order.stripe_refund_id && Boolean(order.paid_at);
+  const needsFinalization = (order.order_kind === "renew_cloud" && Boolean(order.renewal_applied_at)) ||
+    (order.order_kind === "generate_app" && Boolean(order.build_started_at));
   const canRefund = canStartRefund(order) && Boolean(provider && order.stripe_payment_intent_id);
   const refundNeedsReview = category === "refund_pending" &&
     (order.provider_refund_status === "amount_mismatch" ||
@@ -61,7 +63,7 @@ function OrderCard({ order, busy, onAction }: {
         </div>)}
     </div>
     <div className="mt-3 flex flex-wrap items-center gap-2">
-      {canRetry && <button className={primary} disabled={busy} onClick={() => void onAction(order.id, "retry")}>重试处理</button>}
+      {canRetry && <button className={primary} disabled={busy} onClick={() => void onAction(order.id, "retry")}>{needsFinalization ? "补写完成状态" : "重试处理"}</button>}
       {canRefund && <button className={button + " text-red-700"} disabled={busy} onClick={() => setRefundOpen(!refundOpen)}>申请退款</button>}
       {category === "refund_pending" && (order.provider_refund_id || order.stripe_refund_id || !refundNeedsReview) && <button className={button} disabled={busy} onClick={() => void onAction(order.id, "reconcile")}>
         {order.provider_refund_id || order.stripe_refund_id ? "查询退款状态" : "核对退款结果"}
