@@ -76,3 +76,26 @@ test("筛选、重试和错误反馈", async ({ page }) => {
   await page.getByRole("button", { name: "刷新" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "订单查询失败" })).toBeVisible();
 });
+
+test("退款失败保留原因，待核对退款禁止重复发起", async ({ page }) => {
+  await setup(page);
+  await page.unroute("**/api/admin/orders/refund");
+  await page.route("**/api/admin/orders/refund", route => route.fulfill({
+    status: 409, json: { ok: false, error: "订单状态已变化" },
+  }));
+  await page.getByRole("button", { name: "申请退款" }).click();
+  await page.getByRole("textbox", { name: "退款原因" }).fill("重复付款");
+  await page.getByRole("button", { name: "确认退款" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "订单状态已变化" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "退款原因" })).toHaveValue("重复付款");
+
+  await page.unroute("**/api/admin/orders?*");
+  await page.route("**/api/admin/orders?*", route => route.fulfill({ json: {
+    ok: true, total: 1, pageSize: 20, items: [{ ...base, status: "refund_pending",
+      provider_refund_id: "REFUND1", provider_refund_status: "amount_mismatch" }],
+  } }));
+  await page.getByRole("button", { name: "刷新" }).click();
+  await expect(page.getByText("退款结果需要人工核对", { exact: false })).toBeVisible();
+  await expect(page.getByRole("button", { name: "申请退款" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "查询退款状态" })).toHaveCount(0);
+});

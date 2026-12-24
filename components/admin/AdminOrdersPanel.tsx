@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { canStartRefund, getPaymentProvider } from "@/lib/payments/orderSafety";
+import { canReplayRefund, canStartRefund, getPaymentProvider, getRefundOutcome } from "@/lib/payments/orderSafety";
 import { getOrderCategory, orderCategories, type AdminPaymentOrder, type OrderFilter } from "@/lib/payments/adminOrders";
 
 const labels: Record<OrderFilter, string> = {
@@ -30,7 +30,7 @@ function statusText(order: AdminPaymentOrder) {
 
 function OrderCard({ order, busy, onAction }: {
   order: AdminPaymentOrder; busy: boolean;
-  onAction: (id: string, action: "retry" | "start" | "reconcile", reason?: string) => Promise<void>;
+  onAction: (id: string, action: "retry" | "start" | "reconcile", reason?: string) => Promise<boolean>;
 }) {
   const [refundOpen, setRefundOpen] = useState(false);
   const [reason, setReason] = useState("");
@@ -39,6 +39,10 @@ function OrderCard({ order, busy, onAction }: {
   const canRetry = category === "review" && !order.refund_started_at && !order.provider_refund_id &&
     !order.stripe_refund_id && !order.renewal_applied_at && !order.build_started_at;
   const canRefund = canStartRefund(order) && Boolean(provider && order.stripe_payment_intent_id);
+  const refundNeedsReview = category === "refund_pending" &&
+    (order.provider_refund_status === "amount_mismatch" ||
+      getRefundOutcome(order.provider_refund_status || "") === "failed" ||
+      (!order.provider_refund_id && !order.stripe_refund_id && !canReplayRefund(order.refund_started_at)));
   return <article className="rounded-[24px] border border-slate-200/80 bg-white/85 p-4 md:p-5">
     <div className="flex flex-wrap items-center gap-2">
       <h3 className="text-base font-bold text-slate-950">{order.order_kind === "renew_cloud" ? "云端续费" : "历史生成订单"}</h3>
@@ -59,10 +63,15 @@ function OrderCard({ order, busy, onAction }: {
     <div className="mt-3 flex flex-wrap items-center gap-2">
       {canRetry && <button className={primary} disabled={busy} onClick={() => void onAction(order.id, "retry")}>重试处理</button>}
       {canRefund && <button className={button + " text-red-700"} disabled={busy} onClick={() => setRefundOpen(!refundOpen)}>申请退款</button>}
-      {category === "refund_pending" && <button className={button} disabled={busy} onClick={() => void onAction(order.id, "reconcile")}>查询退款状态</button>}
+      {category === "refund_pending" && !refundNeedsReview && <button className={button} disabled={busy} onClick={() => void onAction(order.id, "reconcile")}>
+        {order.provider_refund_id || order.stripe_refund_id ? "查询退款状态" : "核对退款结果"}
+      </button>}
+      {refundNeedsReview && <p role="alert" className="text-sm font-medium text-amber-800">
+        退款结果需要人工核对，请先在支付平台确认，勿重复退款。
+      </p>}
     </div>
     {refundOpen && canRefund && <form className="mt-3 rounded-2xl border border-red-200 bg-red-50/60 p-3"
-      onSubmit={async e => { e.preventDefault(); if (reason.trim()) { await onAction(order.id, "start", reason); setRefundOpen(false); } }}>
+      onSubmit={async e => { e.preventDefault(); if (reason.trim() && await onAction(order.id, "start", reason)) { setRefundOpen(false); } }}>
       <p className="text-sm font-semibold text-red-800">确认退回 {money(order)}？退款操作无法撤销。</p>
       <label className="mt-2 block text-sm text-slate-700">退款原因
         <input className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2" value={reason}
@@ -101,11 +110,12 @@ export default function AdminOrdersPanel() {
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [listError, setListError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const reload = useCallback(() => setRefresh(n => n + 1), []);
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true); setError("");
+    setLoading(true); setListError("");
     const params = new URLSearchParams({ status: filter, page: String(page), q: search });
     void fetch("/api/admin/orders?" + params, { cache: "no-store", signal: controller.signal })
       .then(async res => {
@@ -113,7 +123,7 @@ export default function AdminOrdersPanel() {
         if (!res.ok || !body.ok) throw new Error(body.error || "订单加载失败。");
         if (!controller.signal.aborted) setData(body);
       }).catch(e => {
-        if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "订单加载失败。");
+        if (!controller.signal.aborted) setListError(e instanceof Error ? e.message : "订单加载失败。");
       }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [filter, page, search, refresh]);
@@ -131,7 +141,11 @@ export default function AdminOrdersPanel() {
       }
       setMessage(body.status === "refunded" ? "退款已完成。" : body.status === "refund_pending" ? "退款处理中，请稍后查询。" :
         body.status === "processed" ? "订单处理完成。" : "操作已提交，请查看最新状态。");
-    } catch (e) { setError(e instanceof Error ? e.message : "操作失败。"); }
+      return true;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "操作失败。");
+      return false;
+    }
     finally { setBusy(""); reload(); }
   }
 
@@ -162,8 +176,9 @@ export default function AdminOrdersPanel() {
     </form>
     {message && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">{message}</p>}
     {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+    {listError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{listError}</p>}
     {loading && <p role="status" className="text-sm text-slate-500">正在加载订单…</p>}
-    {!loading && !data.items?.length && !error && <p className="rounded-2xl bg-white/80 p-5 text-sm text-slate-500">当前筛选下暂无记录。</p>}
+    {!loading && !data.items?.length && !error && !listError && <p className="rounded-2xl bg-white/80 p-5 text-sm text-slate-500">当前筛选下暂无记录。</p>}
     {data.items?.map(order => <OrderCard key={order.id} order={order} busy={Boolean(busy)} onAction={action} />)}
     {pages > 1 && <div className="flex items-center justify-end gap-2">
       <button className={button} disabled={page <= 1} onClick={() => setPage(p => p - 1)}>上一页</button>
