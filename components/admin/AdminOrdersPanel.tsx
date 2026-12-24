@@ -36,7 +36,8 @@ function OrderCard({ order, busy, onAction }: {
   const [reason, setReason] = useState("");
   const category = getOrderCategory(order);
   const provider = getPaymentProvider(order);
-  const canRetry = category === "review" && !order.refund_started_at && !order.provider_refund_id;
+  const canRetry = category === "review" && !order.refund_started_at && !order.provider_refund_id &&
+    !order.stripe_refund_id && !order.renewal_applied_at && !order.build_started_at;
   const canRefund = canStartRefund(order) && Boolean(provider && order.stripe_payment_intent_id);
   return <article className="rounded-[24px] border border-slate-200/80 bg-white/85 p-4 md:p-5">
     <div className="flex flex-wrap items-center gap-2">
@@ -125,7 +126,9 @@ export default function AdminOrdersPanel() {
         body: JSON.stringify({ orderId: id, action: kind, reason }),
       });
       const body = await response.json();
-      if (!response.ok || !body.ok) throw new Error(body.error || "操作失败，请核对订单状态。");
+      if (!response.ok || !body.ok || body.status === "skipped") {
+        throw new Error(body.error || "操作未执行，请刷新并核对订单状态。");
+      }
       setMessage(body.status === "refunded" ? "退款已完成。" : body.status === "refund_pending" ? "退款处理中，请稍后查询。" :
         body.status === "processed" ? "订单处理完成。" : "操作已提交，请查看最新状态。");
     } catch (e) { setError(e instanceof Error ? e.message : "操作失败。"); }

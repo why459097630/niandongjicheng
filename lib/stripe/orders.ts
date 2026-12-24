@@ -449,6 +449,9 @@ export async function claimOrderForProcessing(
     .eq("id", orderId)
     .eq("status", "paid")
     .is("processed_at", null)
+    .is("refund_started_at", null)
+    .is("provider_refund_id", null)
+    .is("stripe_refund_id", null)
     .select("*")
     .maybeSingle();
 

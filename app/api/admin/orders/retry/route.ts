@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
 
     const result = await processStripeOrderById(orderId, "manual_retry");
 
-    return NextResponse.json(result);
+    return NextResponse.json(result, { status: result.status === "skipped" ? 409 : 200 });
   } catch (error) {
     console.error("NDJC admin retry order error", error);
 

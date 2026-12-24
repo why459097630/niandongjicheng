@@ -154,3 +154,23 @@ test("历史 Stripe 回调校验签名与订单元数据，补偿任务保护超
   expect(recovery.status()).toBe(200);
   expect((await state(request)).tables.web_stripe_orders[0].status).toBe("manual_review_required");
 });
+
+test("付款重试遇到退款或已发放标记时不领取订单", async ({ context, request }) => {
+  await setup(request);
+  await signIn(context, "admin");
+  const base = {
+    id: orderId, user_id: ids.alice, order_kind: "renew_cloud", store_id: storeId,
+    renew_id: "30d", status: "manual_review_required", compensation_status: "manual_review_required",
+    paid_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+    price_id: "paypal:renew_cloud:30d", stripe_payment_intent_id: "CAPTURE-1",
+    amount_total: 4900, currency: "usd",
+  };
+  for (const marker of ["refund_started_at", "provider_refund_id", "stripe_refund_id", "renewal_applied_at", "build_started_at"]) {
+    await seed(request, { tables: { web_stripe_orders: [{ ...base, [marker]: "present" }] } });
+    const response = await context.request.post("/api/admin/orders/retry", { data: { orderId } });
+    expect(response.status()).toBe(409);
+    expect(await response.json()).toMatchObject({ ok: false, status: "skipped" });
+    expect((await state(request)).tables.web_stripe_orders[0].status).toBe("manual_review_required");
+    expect((await state(request)).cloud.stores[0].service_end_at).toBe(end);
+  }
+});

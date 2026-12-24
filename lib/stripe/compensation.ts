@@ -169,6 +169,9 @@ async function claimOrderForAutoRetry(
     .is("processed_at", null)
     .is("refund_started_at", null)
     .is("provider_refund_id", null)
+    .is("stripe_refund_id", null)
+    .is("renewal_applied_at", null)
+    .is("build_started_at", null)
     .select("*")
     .maybeSingle();
 
@@ -208,6 +211,9 @@ async function claimOrderForManualRetry(
     .not("paid_at", "is", null)
     .is("refund_started_at", null)
     .is("provider_refund_id", null)
+    .is("stripe_refund_id", null)
+    .is("renewal_applied_at", null)
+    .is("build_started_at", null)
     .select("*")
     .maybeSingle();
 
@@ -549,9 +555,10 @@ export async function processStripeOrderById(
 
   if (!claimedOrder) {
     return {
-      ok: true,
+      ok: false,
       orderId: baseOrder.id,
       status: "skipped",
+      error: "订单状态已变化或存在退款记录，请刷新后核对。",
     };
   }
 
