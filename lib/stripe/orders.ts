@@ -176,6 +176,8 @@ export async function createRenewOrder(input: {
   amountCents: number;
   currency: string;
   priceId: string;
+  source: "web" | "pwa";
+  merchantName: string | null;
 }): Promise<StripeOrderRecord | null> {
   const supabase = getServiceSupabase();
   const encrypted = encryptOrderPayload(input.payload);
@@ -183,6 +185,7 @@ export async function createRenewOrder(input: {
     p_user_id: input.userId, p_store_id: input.storeId, p_renew_id: input.renewId,
     p_amount: input.amountCents, p_currency: input.currency.toLowerCase(), p_price_id: input.priceId,
     p_ciphertext: encrypted.ciphertext, p_iv: encrypted.iv, p_tag: encrypted.tag,
+    p_source: input.source, p_merchant_name: input.merchantName,
   }).maybeSingle();
   if (error) throw new Error(error.message);
   return data as StripeOrderRecord | null;

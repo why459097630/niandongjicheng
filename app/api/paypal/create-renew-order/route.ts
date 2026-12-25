@@ -127,7 +127,7 @@ export async function POST(request: NextRequest) {
     await assertStoreCanBeRenewed(storeId);
 
     const checkout = await createCloudRenewalCheckout({
-      userId: user.id, storeId, renewId,
+      userId: user.id, storeId, renewId, source: "web",
       returnUrl: `${siteUrl}/renew-cloud?paypalSuccess=1&renewId=${encodeURIComponent(renewId)}`,
       cancelUrl: `${siteUrl}/renew-cloud?canceled=1`,
     });

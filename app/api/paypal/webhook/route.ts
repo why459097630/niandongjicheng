@@ -13,6 +13,7 @@ import {
   getPayPalPriceMarker,
 } from "@/lib/paypal/pricing";
 
+import { recordExternalPayPalRefund } from "@/lib/payments/externalRefund";
 import { getPayPalOrderPrice } from "@/lib/paypal/orderPrice";
 
 export const runtime = "nodejs";
@@ -58,6 +59,19 @@ export async function POST(request: NextRequest) {
     }
 
     const eventType = String(event.event_type || "").trim();
+
+    if (eventType === "PAYMENT.CAPTURE.REFUNDED") {
+      const resource = event.resource as (typeof event.resource & {
+        links?: Array<{ rel?: string; href?: string }>;
+        supplementary_data?: { related_ids?: { order_id?: string; capture_id?: string } };
+      });
+      const up = resource?.links?.find(link => link.rel === "up")?.href || "";
+      const captureId = resource?.supplementary_data?.related_ids?.capture_id ||
+        /\/v2\/payments\/captures\/([A-Za-z0-9_-]+)(?:[?#]|$)/.exec(up)?.[1] || "";
+      if (!captureId || !resource?.id) throw new Error("Refund capture reference missing.");
+      await recordExternalPayPalRefund(captureId, resource.id);
+      return NextResponse.json({ ok: true });
+    }
 
     if (eventType !== "PAYMENT.CAPTURE.COMPLETED") {
       return NextResponse.json({ ok: true });

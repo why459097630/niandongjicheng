@@ -1,3 +1,4 @@
+import { appCloud } from "@/lib/build/appCloud";
 import { attachStripeSessionToOrder, createRenewOrder } from "@/lib/stripe/orders";
 import { createPayPalOrder, getPayPalApprovalUrl } from "@/lib/paypal/client";
 import { getPayPalCurrency, getPayPalRenewAmountCents, getPayPalPriceMarker } from "@/lib/paypal/pricing";
@@ -12,13 +13,17 @@ export class RenewalRequestError extends Error {
 }
 
 export async function createCloudRenewalCheckout(input: {
-  userId: string; storeId: string; renewId: CloudRenewId; returnUrl: string; cancelUrl: string;
+  userId: string; storeId: string; renewId: CloudRenewId; returnUrl: string; cancelUrl: string; source: "web" | "pwa";
 }) {
   const amountCents = getPayPalRenewAmountCents(input.renewId);
   const currency = getPayPalCurrency();
+  const { data: profile, error: profileError } = await appCloud().from("store_pwa_profiles")
+    .select("app_name").eq("store_id", input.storeId).maybeSingle();
+  if (profileError) throw new Error("Unable to verify merchant name.");
   const order = await createRenewOrder({
     userId: input.userId, storeId: input.storeId, renewId: input.renewId,
     payload: { storeId: input.storeId, renewId: input.renewId },
+    source: input.source, merchantName: typeof profile?.app_name === "string" ? profile.app_name.trim().slice(0, 200) : null,
     amountCents, currency, priceId: getPayPalPriceMarker({ kind: "renew_cloud", renewId: input.renewId }),
   });
   if (!order) throw new RenewalRequestError(409, "A renewal payment is already in progress. Please wait a minute.");

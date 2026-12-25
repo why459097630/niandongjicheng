@@ -26,7 +26,7 @@ async function fulfillmentExists(order: StripeOrderRecord): Promise<boolean> {
 async function prepareCloudRefund(order: StripeOrderRecord) {
   if (order.order_kind !== "renew_cloud") return;
   if (!order.store_id) throw new Error("商家 ID 缺失。");
-  await cloudRpc("ndjc_prepare_renewal_refund", { p_order_id: order.id, p_store_id: order.store_id });
+  await cloudRpc("ndjc_lock_renewal_refund", { p_order_id: order.id, p_store_id: order.store_id });
 }
 
 async function logRefund(order: StripeOrderRecord, eventName: "payment_refund_started" | "payment_refunded", reason: string) {
@@ -42,20 +42,23 @@ export async function startRefund(orderId: string, reason: string): Promise<Refu
   if (!order) return skipped("订单不存在。");
   if (order.status === "refunded") return { ok: true, status: "refunded" };
   if (order.status === "refund_pending") return reconcileRefund(orderId);
-  if (!reason.trim() || !canStartRefund(order)) return skipped("此订单不允许发起退款，请先核对处理状态。");
+  const appliedRenewal = order.order_kind === "renew_cloud" && order.status === "processed" &&
+    Boolean(order.paid_at && order.renewal_applied_at) && !order.refund_started_at &&
+    !order.provider_refund_id && !order.stripe_refund_id;
+  if (!reason.trim() || (!canStartRefund(order) && !appliedRenewal)) return skipped("此订单不允许发起退款，请先核对处理状态。");
   if (!getPaymentProvider(order) || !order.stripe_payment_intent_id || !order.amount_total || !order.currency) {
     return skipped("缺少可核对的支付信息，请人工检查。");
   }
   const db = createAdminClient();
-  if (await fulfillmentExists(order)) return skipped("订单权益已发放或任务已开始，禁止自动退款。");
+  if (!appliedRenewal && await fulfillmentExists(order)) return skipped("订单权益已发放或任务已开始，请人工核对。");
   const { data, error } = await db.from("web_stripe_orders").update({
     status: "refund_pending", compensation_status: "refund_pending",
     refund_started_at: new Date().toISOString(), refund_reason: reason.trim().slice(0, 500),
     compensation_note: "Refund requested.", next_retry_at: null,
   }).eq("id", order.id).eq("updated_at", order.updated_at)
-    .in("status", ["failed", "manual_review_required"])
+    .in("status", appliedRenewal ? ["processed"] : ["failed", "manual_review_required"])
     .is("refund_started_at", null).is("provider_refund_id", null)
-    .is("stripe_refund_id", null).is("renewal_applied_at", null).is("build_started_at", null)
+    .is("stripe_refund_id", null).is("build_started_at", null)
     .select("id").maybeSingle();
   if (error) throw new Error(error.message);
   if (!data) return skipped("订单状态已变化，请刷新后重试。");
@@ -77,10 +80,11 @@ export async function reconcileRefund(orderId: string): Promise<RefundResult> {
   }
   const db = createAdminClient();
   try {
-    if (!refundId && await fulfillmentExists(order)) {
+    if (order.order_kind === "renew_cloud") {
+      await prepareCloudRefund(order);
+    } else if (!refundId && await fulfillmentExists(order)) {
       return skipped("订单权益已发放或任务已开始，请人工核对。");
     }
-    if (!refundId) await prepareCloudRefund(order);
     // A stable provider idempotency key makes a lost response safe to replay.
     const snapshot = refundId
       ? await readProviderRefund(provider, refundId)
@@ -107,9 +111,8 @@ export async function reconcileRefund(orderId: string): Promise<RefundResult> {
       return { ok: true, status: current?.status === "refunded" ? "refunded" : "refund_pending" };
     }
     if (completed) {
-      await prepareCloudRefund(order);
       if (order.order_kind === "renew_cloud") {
-        await cloudRpc("ndjc_finish_renewal_refund", { p_order_id: order.id, p_store_id: order.store_id });
+        await cloudRpc("ndjc_complete_renewal_refund", { p_order_id: order.id, p_store_id: order.store_id });
       }
       const { data: finished, error: finishError } = await db.from("web_stripe_orders").update({
         status: "refunded", compensation_status: "refunded", compensation_note: "Refund completed.",
