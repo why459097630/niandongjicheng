@@ -67,7 +67,7 @@ export default function TermsPage() {
             Payments and refunds
           </h2>
           <p className="mt-3">
-            If a payment fails, is duplicated, or does not result in the expected service, contact support with your order details. The <a href="/refund" className="font-semibold underline">Refund Policy</a> explains how requests are reviewed.
+            If a payment fails, is duplicated, or does not result in the expected service, contact support with your order details. The Refund Policy explains how requests are reviewed.
           </p>
         </section>
 

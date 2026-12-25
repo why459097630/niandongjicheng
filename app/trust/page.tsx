@@ -52,7 +52,7 @@ export default function TrustPage() {
             After expiry, cloud data is read-only for 14 days. If the service is not renewed within that period, cloud data is scheduled for deletion and the hub can no longer be renewed.
           </p>
           <p className="mt-3">
-            Merchant access to cloud renewal is checked against the relevant business account. See the <a href="/privacy" className="font-semibold underline">Privacy Policy</a> for details on data handling.
+            Merchant access to cloud renewal is checked against the relevant business account. See the Privacy Policy for details on data handling.
           </p>
         </section>
 
