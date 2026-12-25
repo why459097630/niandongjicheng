@@ -11,7 +11,8 @@ export async function recoverUnpaidRenewalHolds() {
   const cutoff = new Date(Date.now() - 30 * 60000).toISOString();
   const { data: holds, error } = await cloud.from("ndjc_renewal_holds")
     .select("order_id,store_id").is("paid_at", null).lt("created_at", cutoff)
-    .or(`next_check_at.is.null,next_check_at.lte.${now}`).order("created_at").limit(3);
+    .or(`next_check_at.is.null,next_check_at.lte.${now}`)
+    .order("next_check_at", { ascending: true, nullsFirst: true }).order("created_at").limit(3);
   if (error) throw new Error(error.message);
   let closed = 0;
   for (const hold of holds || []) {

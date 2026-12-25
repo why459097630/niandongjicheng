@@ -532,3 +532,21 @@ test("未发放订单收到撤销后禁止补发，金额不匹配不改变状�
   expect((await context.request.post("/api/admin/orders/retry", { data: { orderId } })).status()).toBe(409);
   expect((await webhook()).status()).toBe(200);
 });
+
+test("撤销同步失败的订单轮转，后续订单仍能处理", async ({ request }) => {
+  await setup(request);
+  const s = await state(request);
+  const orders = Array.from({ length: 4 }, (_, i) => ({
+    id: "reversed-" + i, user_id: ids.alice, order_kind: "renew_cloud", store_id: storeId,
+    status: "payment_reversed", payment_reversed_at: old(), provider_reversal_event_id: "REV-" + i,
+    reversal_cloud_synced_at: null, updated_at: old(),
+  }));
+  await seed(request, { tables: { ...s.tables, web_stripe_orders: orders } });
+  await fault(request, "POST /rest/v1/rpc/ndjc_handle_renewal_payment_reversal", 3);
+  expect((await recover(request)).status()).toBe(200);
+  let current = await state(request);
+  expect(current.tables.web_stripe_orders.every((o: any) => !o.reversal_cloud_synced_at)).toBe(true);
+  expect((await recover(request)).status()).toBe(200);
+  current = await state(request);
+  expect(current.tables.web_stripe_orders.find((o: any) => o.id === "reversed-3").reversal_cloud_state).toBe("blocked");
+});

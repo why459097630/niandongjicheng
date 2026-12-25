@@ -52,12 +52,20 @@ export async function recoverPaymentReversals() {
   const db = createAdminClient();
   const { data, error } = await db.from("web_stripe_orders").select("id,store_id")
     .eq("status", "payment_reversed").is("reversal_cloud_synced_at", null)
-    .order("payment_reversed_at").limit(3);
+    .order("updated_at").limit(3);
   if (error) throw new Error(error.message);
   for (const order of data || []) {
     if (!order.store_id) continue;
     try { await syncRenewalPaymentReversal(order.id, order.store_id); }
-    catch (error) { console.error("Payment reversal sync deferred", error); }
+    catch (error) {
+      console.error("Payment reversal sync deferred", error);
+      // Move failed checks to the back of the queue so one order cannot block others.
+      const { error: updateError } = await db.from("web_stripe_orders").update({
+        updated_at: new Date().toISOString(),
+        compensation_note: "支付已撤销，云端同步失败，等待再次核对。",
+      }).eq("id", order.id).eq("status", "payment_reversed").is("reversal_cloud_synced_at", null);
+      if (updateError) console.error("Unable to schedule reversal retry", updateError);
+    }
   }
   return data?.length || 0;
 }
