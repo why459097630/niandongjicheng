@@ -164,3 +164,54 @@ test("支付记录的五个摘要字段保持同一行，窄屏可横向滚动",
   await page.keyboard.press("ArrowRight");
   await expect.poll(() => summary.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
 });
+
+test("续期与退款取消不发送请求，键盘可关闭确认弹窗", async ({ page }) => {
+  const actions = await setup(page);
+  const renew = page.getByRole("button", { name: "手动续期" });
+  const refund = page.getByRole("button", { name: "申请退款" });
+  await expect(renew).toBeEnabled();
+  await expect(refund).toBeEnabled();
+  await renew.click();
+  const dialog = page.getByRole("dialog", { name: "确认手动续期" });
+  await expect(dialog).toContainText("不会再次扣款");
+  await expect(dialog.getByRole("button", { name: "取消" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(renew).toBeFocused();
+  await refund.click();
+  await expect(page.getByRole("dialog", { name: "确认申请退款" })).toContainText("49.00 USD");
+  await page.getByRole("dialog").getByRole("button", { name: "取消" }).click();
+  await expect(refund).toBeFocused();
+  expect(actions).toEqual([]);
+});
+
+test("权益凭据未知时两个操作保持可见且不可用", async ({ page }) => {
+  const actions = await setup(page, { ...base, fulfillment_state: "unknown" });
+  await expect(page.getByRole("button", { name: "手动续期" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "申请退款" })).toBeDisabled();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(actions).toEqual([]);
+});
+
+test("续期提交期间不能重复确认或取消", async ({ page }) => {
+  await setup(page);
+  let count = 0;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.unroute("**/api/admin/orders/retry");
+  await page.route("**/api/admin/orders/retry", async route => {
+    count++;
+    await gate;
+    await route.fulfill({ json: { ok: true, status: "processed" } });
+  });
+  await page.getByRole("button", { name: "手动续期" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "确认续期" }).click();
+  await expect(dialog.getByRole("button", { name: "确认续期" })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "取消" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  release();
+  await expect(dialog).toHaveCount(0);
+  expect(count).toBe(1);
+});

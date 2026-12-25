@@ -193,7 +193,8 @@ test("支付后台在退款响应丢失后核对并完成退款", async ({ page,
   await page.getByRole("textbox", { name: "退款原因" }).fill("Unable to fulfill");
   await fault(request, "POST /__paypal/v2/payments/captures/CAPTURE-PAYPAL-1/refund");
   await page.getByRole("button", { name: "确认退款" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "退款结果待核对" })).toBeVisible();
+  await expect(page.getByRole("dialog").getByRole("alert").filter({ hasText: "退款结果待核对" })).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "取消" }).click();
   await expect(page.getByRole("button", { name: "核对退款结果" })).toBeVisible();
   expect((await state(request)).tables.web_stripe_orders[0].status).toBe("refund_pending");
   await page.getByRole("button", { name: "核对退款结果" }).click();
@@ -262,8 +263,10 @@ test("已发放订单只补写状态，后台禁止退款且不重复发放", as
   await signIn(context, "admin");
   await page.goto("/admin");
   await page.getByRole("button", { name: "支付处理" }).click();
-  await expect(page.getByRole("button", { name: "申请退款" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "申请退款" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "手动续期" })).toBeDisabled();
   await page.getByRole("button", { name: "补写完成状态" }).click();
+  await page.getByRole("button", { name: "确认处理" }).click();
   await expect(page.getByRole("status").filter({ hasText: "订单处理完成" })).toBeVisible();
   const result = await state(request);
   expect(result.tables.web_stripe_orders[0]).toMatchObject({ status: "processed", compensation_status: "none" });

@@ -93,6 +93,16 @@ function OrderCard({ order, busy, actionError, onAction }: {
   order: AdminPaymentOrder; busy: boolean; actionError: string; onAction: OrderAction;
 }) {
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  function openConfirmation(action: Confirmation, element: HTMLButtonElement) {
+    trigger.current = element;
+    setConfirmation(action);
+  }
+  function closeConfirmation() {
+    const element = trigger.current;
+    setConfirmation(null);
+    requestAnimationFrame(() => { if (element?.isConnected && !element.disabled) element.focus(); });
+  }
   const category = getOrderCategory(order);
   const provider = getPaymentProvider(order);
   const { canRenew, canRefund, otherRetry } = getAdminOrderActions(order);
@@ -125,10 +135,10 @@ function OrderCard({ order, busy, actionError, onAction }: {
     </div>
     <div className="mt-3 flex flex-wrap items-center gap-2">
       <button type="button" className={primary + " disabled:cursor-not-allowed disabled:border disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 disabled:opacity-100"}
-        disabled={busy || !canRenew} onClick={() => setConfirmation("renew")}>手动续期</button>
+        disabled={busy || !canRenew} onClick={event => openConfirmation("renew", event.currentTarget)}>手动续期</button>
       <button type="button" className={button + " text-red-700 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 disabled:opacity-100"}
-        disabled={busy || !canRefund} onClick={() => setConfirmation("refund")}>申请退款</button>
-      {otherRetry && <button type="button" className={primary} disabled={busy} onClick={() => setConfirmation(otherRetry)}>
+        disabled={busy || !canRefund} onClick={event => openConfirmation("refund", event.currentTarget)}>申请退款</button>
+      {otherRetry && <button type="button" className={primary} disabled={busy} onClick={event => openConfirmation(otherRetry, event.currentTarget)}>
         {otherRetry === "finalize" ? "补写完成状态" : "重试处理"}</button>}
       {category === "refund_pending" && (order.provider_refund_id || order.stripe_refund_id || !refundNeedsReview) && <button className={button} disabled={busy} onClick={() => void onAction(order.id, "reconcile")}>
         {order.provider_refund_id || order.stripe_refund_id ? "查询退款状态" : "核对退款结果"}
@@ -138,7 +148,7 @@ function OrderCard({ order, busy, actionError, onAction }: {
       </p>}
     </div>
     {confirmation && <OrderConfirmation key={confirmation} order={order} action={confirmation} busy={busy}
-      actionError={actionError} onAction={onAction} onClose={() => setConfirmation(null)} />}
+      actionError={actionError} onAction={onAction} onClose={closeConfirmation} />}
     <details className="mt-3 text-sm text-slate-600">
       <summary className="cursor-pointer font-semibold text-slate-700">查看订单详情</summary>
       <dl className="mt-2 grid gap-2 rounded-2xl bg-slate-50 p-3 sm:grid-cols-2">
