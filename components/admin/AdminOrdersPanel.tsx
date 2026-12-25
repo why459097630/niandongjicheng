@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { canReplayRefund, canStartRefund, getPaymentProvider, getRefundOutcome } from "@/lib/payments/orderSafety";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { canReplayRefund, getPaymentProvider, getRefundOutcome } from "@/lib/payments/orderSafety";
+import { getAdminOrderActions } from "@/lib/payments/adminOrderActions";
 import { getOrderCategory, orderCategories, type AdminPaymentOrder, type OrderFilter } from "@/lib/payments/adminOrders";
 
 const labels: Record<OrderFilter, string> = {
@@ -31,22 +32,70 @@ function statusText(order: AdminPaymentOrder) {
   return labels[getOrderCategory(order)];
 }
 
-function OrderCard({ order, busy, onAction }: {
-  order: AdminPaymentOrder; busy: boolean;
-  onAction: (id: string, action: "retry" | "start" | "reconcile", reason?: string) => Promise<boolean>;
+type Confirmation = "renew" | "refund" | "finalize" | "retry";
+type OrderAction = (id: string, action: "retry" | "start" | "reconcile", reason?: string) => Promise<boolean>;
+
+function OrderConfirmation({ order, action, busy, actionError, onAction, onClose }: {
+  order: AdminPaymentOrder; action: Confirmation; busy: boolean; actionError: string;
+  onAction: OrderAction; onClose: () => void;
 }) {
-  const [refundOpen, setRefundOpen] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const submitting = useRef(false);
+  const titleId = useId();
   const [reason, setReason] = useState("");
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    return () => { if (element?.open) element.close(); };
+  }, []);
+  const eligibility = getAdminOrderActions(order);
+  const allowed = action === "renew" ? eligibility.canRenew : action === "refund" ? eligibility.canRefund : eligibility.otherRetry === action;
+  const title = action === "refund" ? "确认申请退款" : action === "renew" ? "确认手动续期" :
+    action === "finalize" ? "确认补写完成状态" : "确认重试处理";
+  async function submit() {
+    if (submitting.current || busy || !allowed || (action === "refund" && !reason.trim())) return;
+    submitting.current = true;
+    setFailed(false);
+    try {
+      if (await onAction(order.id, action === "refund" ? "start" : "retry", reason.trim() || undefined)) onClose();
+      else setFailed(true);
+    } finally { submitting.current = false; }
+  }
+  return <dialog ref={dialog} aria-labelledby={titleId}
+    onCancel={event => { event.preventDefault(); if (!submitting.current && !busy) onClose(); }}
+    className="m-auto w-[calc(100%-2rem)] max-w-md rounded-[24px] border border-slate-200 bg-white p-5 text-slate-900 shadow-xl backdrop:bg-slate-950/40">
+    <h3 id={titleId} className="text-lg font-bold text-slate-950">{title}</h3>
+    <p className="mt-2 text-sm text-slate-600">{order.merchant_name || order.store_id || "商户"} · {money(order)}</p>
+    <p className="mt-1 break-all text-xs text-slate-500">系统订单 ID {order.id}</p>
+    <p className="mt-4 text-sm text-slate-700">
+      {action === "refund" ? (order.renewal_applied_at ? "将申请全额退款，并按该订单核对撤销续期权益。退款提交后无法撤销。" : "将申请全额退款，并停止该订单的续期处理。退款提交后无法撤销。") :
+        action === "renew" ? `将为原订单补发 ${order.renew_id || ""} 云端权益。不会再次扣款，起止日期由云端按当前有效期计算。` :
+          action === "finalize" ? "权益已发放，将核对并补写订单完成状态。" : "将重新处理原订单，不会再次扣款。"}
+    </p>
+    {action === "refund" && <label className="mt-4 block text-sm text-slate-700">退款原因
+      <input className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2" value={reason}
+        maxLength={500} required onChange={e => setReason(e.target.value)} />
+    </label>}
+    {!allowed && <p role="alert" className="mt-3 text-sm text-amber-800">订单状态已变化，请取消并核对最新记录。</p>}
+    {failed && <p role="alert" className="mt-3 text-sm text-red-700">{actionError || "操作失败，请刷新核对订单状态。"}</p>}
+    <div className="mt-5 flex justify-end gap-2">
+      <button type="button" className={button} autoFocus disabled={busy} onClick={onClose}>取消</button>
+      <button type="button" className={action === "refund" ? "rounded-full bg-red-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" : primary}
+        disabled={busy || !allowed || (action === "refund" && !reason.trim())} onClick={() => void submit()}>
+        {action === "refund" ? "确认退款" : action === "renew" ? "确认续期" : "确认处理"}
+      </button>
+    </div>
+  </dialog>;
+}
+
+function OrderCard({ order, busy, actionError, onAction }: {
+  order: AdminPaymentOrder; busy: boolean; actionError: string; onAction: OrderAction;
+}) {
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const category = getOrderCategory(order);
   const provider = getPaymentProvider(order);
-  const canRetry = category === "unfulfilled" && !order.refund_started_at && !order.provider_refund_id &&
-    !order.stripe_refund_id && Boolean(order.paid_at);
-  const needsFinalization = (order.order_kind === "renew_cloud" && (Boolean(order.renewal_applied_at) || order.fulfillment_state === "applied")) ||
-    (order.order_kind === "generate_app" && Boolean(order.build_started_at));
-  const canRefund = Boolean(provider && order.stripe_payment_intent_id &&
-    ((canStartRefund(order) && (order.order_kind !== "renew_cloud" || order.fulfillment_state === "missing")) ||
-      (order.order_kind === "renew_cloud" && order.status === "processed" && order.renewal_applied_at && order.reversal_eligible)));
-  const canRetryOrder = canRetry && (order.order_kind !== "renew_cloud" || order.fulfillment_state === "missing" || order.fulfillment_state === "applied");
+  const { canRenew, canRefund, otherRetry } = getAdminOrderActions(order);
   const refundNeedsReview = category === "refund_pending" &&
     (order.provider_refund_status === "amount_mismatch" ||
       getRefundOutcome(order.provider_refund_status || "") === "failed" ||
@@ -64,7 +113,7 @@ function OrderCard({ order, busy, onAction }: {
       <span className="ml-auto text-lg font-bold text-slate-950">{money(order)}</span>
     </div>
     <div className="mt-3 min-w-0 overflow-x-auto" role="region" aria-label="支付记录摘要" tabIndex={0}>
-      <div className="grid min-w-[49rem] grid-cols-[minmax(11rem,1.4fr)_minmax(10rem,1fr)_minmax(5.5rem,0.65fr)_minmax(10rem,1fr)_minmax(10rem,1fr)] gap-2">
+      <div className="grid min-w-[49rem] grid-cols-5 gap-2">
         {[["商户 ID", order.store_id || "—"], ["支付时间", date(order.paid_at)], ["套餐天数", order.renew_id || "—"],
           ["起算日期", order.renewal_start_at ? date(order.renewal_start_at) : "待确认"],
           ["到期日期", order.renewal_end_at ? date(order.renewal_end_at) : "待确认"]].map(([label, value]) =>
@@ -75,8 +124,12 @@ function OrderCard({ order, busy, onAction }: {
       </div>
     </div>
     <div className="mt-3 flex flex-wrap items-center gap-2">
-      {canRetryOrder && <button className={primary} disabled={busy} onClick={() => void onAction(order.id, "retry")}>{needsFinalization ? "补写完成状态" : order.order_kind === "renew_cloud" ? "手动续期" : "重试处理"}</button>}
-      {canRefund && <button className={button + " text-red-700"} disabled={busy} onClick={() => setRefundOpen(!refundOpen)}>申请退款</button>}
+      <button type="button" className={primary + " disabled:cursor-not-allowed disabled:border disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 disabled:opacity-100"}
+        disabled={busy || !canRenew} onClick={() => setConfirmation("renew")}>手动续期</button>
+      <button type="button" className={button + " text-red-700 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 disabled:opacity-100"}
+        disabled={busy || !canRefund} onClick={() => setConfirmation("refund")}>申请退款</button>
+      {otherRetry && <button type="button" className={primary} disabled={busy} onClick={() => setConfirmation(otherRetry)}>
+        {otherRetry === "finalize" ? "补写完成状态" : "重试处理"}</button>}
       {category === "refund_pending" && (order.provider_refund_id || order.stripe_refund_id || !refundNeedsReview) && <button className={button} disabled={busy} onClick={() => void onAction(order.id, "reconcile")}>
         {order.provider_refund_id || order.stripe_refund_id ? "查询退款状态" : "核对退款结果"}
       </button>}
@@ -84,18 +137,8 @@ function OrderCard({ order, busy, onAction }: {
         退款结果需要人工核对，请先在支付平台确认，勿重复退款。
       </p>}
     </div>
-    {refundOpen && canRefund && <form className="mt-3 rounded-2xl border border-red-200 bg-red-50/60 p-3"
-      onSubmit={async e => { e.preventDefault(); if (reason.trim() && await onAction(order.id, "start", reason)) { setRefundOpen(false); } }}>
-      <p className="text-sm font-semibold text-red-800">确认退回 {money(order)}？退款操作无法撤销。</p>
-      <label className="mt-2 block text-sm text-slate-700">退款原因
-        <input className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2" value={reason}
-          maxLength={500} required onChange={e => setReason(e.target.value)} />
-      </label>
-      <div className="mt-2 flex gap-2">
-        <button type="submit" className="rounded-full bg-red-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" disabled={busy || !reason.trim()}>确认退款</button>
-        <button type="button" className={button} onClick={() => setRefundOpen(false)}>取消</button>
-      </div>
-    </form>}
+    {confirmation && <OrderConfirmation key={confirmation} order={order} action={confirmation} busy={busy}
+      actionError={actionError} onAction={onAction} onClose={() => setConfirmation(null)} />}
     <details className="mt-3 text-sm text-slate-600">
       <summary className="cursor-pointer font-semibold text-slate-700">查看订单详情</summary>
       <dl className="mt-2 grid gap-2 rounded-2xl bg-slate-50 p-3 sm:grid-cols-2">
@@ -210,7 +253,7 @@ export default function AdminOrdersPanel() {
     {listError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{listError}</p>}
     {loading && <p role="status" className="text-sm text-slate-500">正在加载订单…</p>}
     {!loading && !data.items?.length && !error && !listError && <p className="rounded-2xl bg-white/80 p-5 text-sm text-slate-500">当前筛选下暂无记录。</p>}
-    {data.items?.map(order => <OrderCard key={order.id} order={order} busy={Boolean(busy)} onAction={action} />)}
+    {data.items?.map(order => <OrderCard key={order.id} order={order} busy={Boolean(busy)} actionError={error} onAction={action} />)}
     {pages > 1 && <div className="flex items-center justify-end gap-2">
       <button className={button} disabled={page <= 1} onClick={() => setPage(p => p - 1)}>上一页</button>
       <span className="text-sm text-slate-600">{page} / {pages}</span>

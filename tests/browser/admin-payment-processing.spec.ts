@@ -57,7 +57,7 @@ test("支付记录显示详情并完成退款确认与状态查询", async ({ pa
   await page.getByRole("textbox", { name: "退款原因" }).fill("Duplicate payment");
   await page.getByRole("button", { name: "确认退款" }).click();
   await expect(page.getByRole("button", { name: "查询退款状态" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "申请退款" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "申请退款" })).toBeDisabled();
   await page.getByRole("button", { name: "查询退款状态" }).click();
   await expect(page.getByRole("status").filter({ hasText: "退款已完成" })).toBeVisible();
   expect(actions).toEqual(["start", "reconcile"]);
@@ -69,6 +69,9 @@ test("筛选、重试和错误反馈", async ({ page }) => {
   await expect(page.getByText("当前筛选下暂无记录。")).toBeVisible();
   await page.getByRole("button", { name: "全部", exact: true }).click();
   await page.getByRole("button", { name: "手动续期" }).click();
+  await expect(page.getByRole("dialog", { name: "确认手动续期" })).toBeVisible();
+  expect(actions).toEqual([]);
+  await page.getByRole("button", { name: "确认续期" }).click();
   await expect(page.getByRole("status").filter({ hasText: "订单处理完成" })).toBeVisible();
   expect(actions).toEqual(["retry"]);
   await page.unroute("**/api/admin/orders?*");
@@ -86,9 +89,10 @@ test("退款失败保留原因，待核对退款禁止重复发起", async ({ pa
   await page.getByRole("button", { name: "申请退款" }).click();
   await page.getByRole("textbox", { name: "退款原因" }).fill("重复付款");
   await page.getByRole("button", { name: "确认退款" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "订单状态已变化" })).toBeVisible();
+  await expect(page.getByRole("dialog").getByRole("alert").filter({ hasText: "订单状态已变化" })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "退款原因" })).toHaveValue("重复付款");
 
+  await page.getByRole("button", { name: "取消" }).click();
   await page.unroute("**/api/admin/orders?*");
   await page.route("**/api/admin/orders?*", route => route.fulfill({ json: {
     ok: true, total: 1, pageSize: 20, items: [{ ...base, status: "refund_pending",
@@ -96,14 +100,16 @@ test("退款失败保留原因，待核对退款禁止重复发起", async ({ pa
   } }));
   await page.getByRole("button", { name: "刷新" }).click();
   await expect(page.getByText("退款结果需要人工核对", { exact: false })).toBeVisible();
-  await expect(page.getByRole("button", { name: "申请退款" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "申请退款" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "查询退款状态" })).toBeVisible();
 });
 
-test("已发放订单显示补写完成状态并隐藏退款", async ({ page }) => {
+test("已发放订单只允许补写完成状态", async ({ page }) => {
   const actions = await setup(page, { ...base, fulfillment_state: "applied", renewal_applied_at: "2026-12-01T10:00:00Z" });
-  await expect(page.getByRole("button", { name: "申请退款" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "申请退款" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "手动续期" })).toBeDisabled();
   await page.getByRole("button", { name: "补写完成状态" }).click();
+  await page.getByRole("button", { name: "确认处理" }).click();
   await expect(page.getByRole("status").filter({ hasText: "订单处理完成" })).toBeVisible();
   expect(actions).toEqual(["retry"]);
 });
@@ -132,7 +138,7 @@ test("已续期订单仅在可安全撤销时显示退款", async ({ page }) => 
   await setup(page, { ...base, status: "processed", renewal_applied_at: "2026-12-01T10:00:00Z",
     fulfillment_state: "applied", reversal_eligible: true });
   await expect(page.getByRole("button", { name: "申请退款" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "手动续期" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "手动续期" })).toBeDisabled();
 });
 
 test("支付记录的五个摘要字段保持同一行，窄屏可横向滚动", async ({ page }) => {
@@ -148,7 +154,7 @@ test("支付记录的五个摘要字段保持同一行，窄屏可横向滚动",
     await page.setViewportSize({ width, height: 900 });
     await expect.poll(async () => {
       const boxes = await Promise.all((await fields.all()).map(field => field.boundingBox()));
-      return boxes.every((box, index) => box !== null && boxes[0] !== null &&
+      return boxes.every((box, index) => box !== null && boxes[0] !== null && Math.abs(box.width - boxes[0].width) < 1 &&
         Math.abs(box.y - boxes[0].y) < 1 && (index === 0 || (boxes[index - 1] !== null && box.x > boxes[index - 1]!.x)));
     }).toBe(true);
   }
