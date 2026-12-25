@@ -3,9 +3,13 @@ import { processStripeOrderById, runAutoCompensation } from "@/lib/stripe/compen
 import { markOrderPaidBySession } from "@/lib/stripe/orders";
 import { getPayPalOrder } from "@/lib/paypal/client";
 import { completePayPalOrder } from "@/lib/paypal/completeOrder";
+import { recoverUnpaidRenewalHolds } from "@/lib/payments/renewalPaymentRecovery";
+import { recoverPaymentReversals } from "@/lib/payments/paymentReversal";
 import { reconcileRefund } from "@/lib/payments/refundService";
 
 export async function recoverPayments() {
+  const reversals = await recoverPaymentReversals();
+  const unpaidHolds = await recoverUnpaidRenewalHolds();
   const db = createAdminClient();
   const cutoff = new Date(Date.now() - 30 * 60 * 1000).toISOString();
   // An interrupted worker may have applied an external operation. Require review.
@@ -72,5 +76,5 @@ export async function recoverPayments() {
     .order("updated_at").limit(3);
   if (refundError) throw new Error(refundError.message);
   for (const order of refunds || []) await reconcileRefund(order.id);
-  return { captures: captures?.length || 0, stale: stale?.length || 0, snapshots: snapshots?.length || 0, paid: paid?.length || 0, retries: retry.picked, refunds: refunds?.length || 0 };
+  return { reversals, unpaidHolds, captures: captures?.length || 0, stale: stale?.length || 0, snapshots: snapshots?.length || 0, paid: paid?.length || 0, retries: retry.picked, refunds: refunds?.length || 0 };
 }

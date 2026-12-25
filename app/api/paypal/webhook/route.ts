@@ -13,6 +13,8 @@ import {
   getPayPalPriceMarker,
 } from "@/lib/paypal/pricing";
 
+import { recordLateRenewalCapture } from "@/lib/payments/renewalPaymentRecovery";
+import { recordPayPalPaymentReversal } from "@/lib/payments/paymentReversal";
 import { recordExternalPayPalRefund } from "@/lib/payments/externalRefund";
 import { getPayPalOrderPrice } from "@/lib/paypal/orderPrice";
 
@@ -59,6 +61,11 @@ export async function POST(request: NextRequest) {
     }
 
     const eventType = String(event.event_type || "").trim();
+
+    if (eventType === "PAYMENT.CAPTURE.REVERSED") {
+      await recordPayPalPaymentReversal(event);
+      return NextResponse.json({ ok: true });
+    }
 
     if (eventType === "PAYMENT.CAPTURE.REFUNDED") {
       const resource = event.resource as (typeof event.resource & {
@@ -109,6 +116,11 @@ export async function POST(request: NextRequest) {
       throw new Error(
         `Unexpected PayPal webhook amount. expected=${expectedAmountCents} actual=${amountSnapshot.amountCents}`,
       );
+    }
+
+    if (order.order_kind === "renew_cloud" && order.status === "canceled" && order.unpaid_closed_at) {
+      await recordLateRenewalCapture(order.id, paypalCaptureId);
+      return NextResponse.json({ ok: true });
     }
 
     const nowIso = new Date().toISOString();

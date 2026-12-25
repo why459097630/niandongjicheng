@@ -14,7 +14,8 @@ export type StripeOrderStatus =
   | "manual_review_required"
   | "refund_pending"
   | "refunded"
-  | "canceled";
+  | "canceled"
+  | "payment_reversed";
 
 export type StripeOrderKind = "generate_app" | "renew_cloud";
 
@@ -50,6 +51,10 @@ export type StripeOrderRecord = {
   currency: string | null;
   price_id: string | null;
   checkout_completed_at: string | null;
+  unpaid_closed_at?: string | null;
+  payment_reversed_at?: string | null;
+  provider_reversal_event_id?: string | null;
+  reversal_cloud_synced_at?: string | null;
   capture_attempted_at?: string | null;
   next_capture_check_at?: string | null;
   paid_at: string | null;

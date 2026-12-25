@@ -208,6 +208,7 @@ async function claimOrderForManualRetry(
     .eq("id", order.id)
     .in("status", ["failed", "manual_review_required"])
     .is("processed_at", null)
+    .is("unpaid_closed_at", null)
     .not("paid_at", "is", null)
     .is("refund_started_at", null)
     .is("provider_refund_id", null)

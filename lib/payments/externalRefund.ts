@@ -11,7 +11,7 @@ export async function recordExternalPayPalRefund(captureId: string, refundId: st
     .eq("stripe_payment_intent_id", captureId).eq("order_kind", "renew_cloud").maybeSingle();
   if (error) throw new Error(error.message);
   if (!order || !String(order.price_id || "").startsWith("paypal:")) return;
-  if (order.status === "refunded") return;
+  if (order.status === "refunded" || order.status === "payment_reversed") return;
   if (order.provider_refund_id && order.provider_refund_id !== refundId) {
     await db.from("web_stripe_orders").update({
       compensation_note: "收到另一笔退款通知，请人工核对全部退款。",

@@ -22,6 +22,7 @@ await db.exec(`
 `);
 await db.exec(await read("app-cloud-migrations/20261224061931_cloud_renewal_refund_guard.sql"));
 await db.exec(await read("app-cloud-migrations/20261225035202_cloud_renewal_entitlement_control.sql"));
+await db.exec(await read("app-cloud-migrations/20261225063414_renewal_unpaid_closure_and_reversal.sql"));
 
 test("同一订单只发放一次，订单起止与原状态留存", async () => {
   await db.exec("select * from public.apply_cloud_renewal('o1','a','30d')");
@@ -80,4 +81,37 @@ test("Web 订单来源、报价与优先级由数据库保留", async () => {
   const permissions = (await db.query(`select has_function_privilege('authenticated',
     'public.ndjc_reserve_renew_checkout(uuid,text,text,integer,text,text,text,text,text,text,text)','execute') as allowed`)).rows[0];
   assert.equal(permissions.allowed, false);
+});
+
+test("未扣款关闭只释放原订单且永久阻止补发", async () => {
+  await db.exec("insert into public.ndjc_renewal_holds(order_id,store_id) values ('unpaid','b')");
+  await db.exec("select public.ndjc_close_unpaid_renewal('unpaid','b'); select public.ndjc_close_unpaid_renewal('unpaid','b')");
+  await assert.rejects(db.exec("select * from public.apply_cloud_renewal('unpaid','b','30d')"), /blocked for refund/);
+  await assert.rejects(db.exec("insert into public.ndjc_renewal_holds(order_id,store_id) values ('unpaid','b')"), /blocked for refund/);
+  await db.exec("insert into public.ndjc_renewal_holds(order_id,store_id,paid_at) values ('paid-hold','b',now())");
+  await assert.rejects(db.exec("select public.ndjc_close_unpaid_renewal('paid-hold','b')"), /requires review/);
+  await assert.rejects(db.exec("select public.ndjc_close_unpaid_renewal('o2','a')"), /requires review/);
+});
+test("撤销阻止未发放订单，安全撤销未来权益，已使用权益进入人工核对", async () => {
+  const state = async (id, store) => (await db.query("select public.ndjc_handle_renewal_payment_reversal($1,$2) as state", [id,store])).rows[0].state;
+  await db.exec("insert into public.ndjc_renewal_holds(order_id,store_id) values ('rev-missing','b')");
+  assert.equal(await state("rev-missing","b"), "blocked");
+  assert.equal(await state("rev-missing","b"), "blocked");
+  await assert.rejects(db.exec("select * from public.apply_cloud_renewal('rev-missing','b','30d')"), /blocked for refund/);
+  await db.exec("select * from public.apply_cloud_renewal('rev-future','d','30d')");
+  assert.equal(await state("rev-future","d"), "reversed");
+  assert.equal(await state("rev-future","d"), "reversed");
+  await db.exec("insert into public.cloud_renewal_applications(order_id,store_id,renew_id) values ('rev-legacy','b','30d')");
+  assert.equal(await state("rev-legacy","b"), "review");
+  assert.equal(await state("rev-legacy","b"), "review");
+  await assert.rejects(db.exec("select public.ndjc_handle_renewal_payment_reversal('rev-legacy','a')"), /mismatch/);
+  await db.exec("set role authenticated");
+  await assert.rejects(state("x","a"), /permission denied/);
+  await db.exec("reset role");
+});
+test("Web 撤销状态不可回退或清除证据", async () => {
+  await db.exec(await read("migrations/20261225063405_renewal_payment_reversal_states.sql"));
+  await db.exec("update public.web_stripe_orders set status='payment_reversed', payment_reversed_at=now(), provider_reversal_event_id='event'");
+  await assert.rejects(db.exec("update public.web_stripe_orders set status='paid'"), /terminal/);
+  await assert.rejects(db.exec("update public.web_stripe_orders set provider_reversal_event_id=null"), /terminal/);
 });
