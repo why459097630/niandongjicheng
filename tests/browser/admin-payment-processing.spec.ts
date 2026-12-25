@@ -10,7 +10,7 @@ const base: AdminPaymentOrder = {
   processed_at: null, retry_count: 3, manual_retry_count: 0, next_retry_at: null, last_retry_at: null,
   error: "Cloud unavailable", refund_reason: null, refunded_at: null, refund_started_at: null,
   provider_refund_id: null, provider_refund_status: null, stripe_refund_id: null,
-  renewal_applied_at: null, build_started_at: null,
+  renewal_applied_at: null, build_started_at: null, fulfillment_state: "missing", checkout_source: "pwa", merchant_name: "Test Shop",
 };
 
 async function setup(page: Page, initial = base) {
@@ -20,10 +20,10 @@ async function setup(page: Page, initial = base) {
   await page.route("**/api/admin/orders?*", async route => {
     const url = new URL(route.request().url());
     const status = url.searchParams.get("status");
-    const category = order.status === "refunded" ? "refunded" : order.status === "refund_pending" ? "refund_pending" : "review";
+    const category = order.status === "refunded" ? "refunded" : order.status === "refund_pending" ? "refund_pending" : order.status === "processed" ? "renewed" : "unfulfilled";
     const items = status === "all" || status === category ? [order] : [];
     await route.fulfill({ json: { ok: true, items, total: items.length, pageSize: 20,
-      stats: { processing: 0, review: category === "review" ? 1 : 0,
+      stats: { processing: 0, renewed: 0, unfulfilled: category === "unfulfilled" ? 1 : 0,
         refund_pending: category === "refund_pending" ? 1 : 0, refunded: category === "refunded" ? 1 : 0 } } });
   });
   await page.route("**/api/admin/orders/refund", async route => {
@@ -68,7 +68,7 @@ test("筛选、重试和错误反馈", async ({ page }) => {
   await page.getByRole("button", { name: "已退款", exact: true }).click();
   await expect(page.getByText("当前筛选下暂无记录。")).toBeVisible();
   await page.getByRole("button", { name: "全部", exact: true }).click();
-  await page.getByRole("button", { name: "重试处理" }).click();
+  await page.getByRole("button", { name: "手动续期" }).click();
   await expect(page.getByRole("status").filter({ hasText: "订单处理完成" })).toBeVisible();
   expect(actions).toEqual(["retry"]);
   await page.unroute("**/api/admin/orders?*");
@@ -101,9 +101,36 @@ test("退款失败保留原因，待核对退款禁止重复发起", async ({ pa
 });
 
 test("已发放订单显示补写完成状态并隐藏退款", async ({ page }) => {
-  const actions = await setup(page, { ...base, renewal_applied_at: "2026-12-01T10:00:00Z" });
+  const actions = await setup(page, { ...base, fulfillment_state: "applied", renewal_applied_at: "2026-12-01T10:00:00Z" });
   await expect(page.getByRole("button", { name: "申请退款" })).toHaveCount(0);
   await page.getByRole("button", { name: "补写完成状态" }).click();
   await expect(page.getByRole("status").filter({ hasText: "订单处理完成" })).toBeVisible();
   expect(actions).toEqual(["retry"]);
+});
+
+test("筛选来源和支付日期，并显示订单编号及待确认日期", async ({ page }) => {
+  await setup(page);
+  const requests: URL[] = [];
+  page.on("request", request => {
+    if (request.url().includes("/api/admin/orders?")) requests.push(new URL(request.url()));
+  });
+  await page.getByLabel("来源").selectOption("pwa");
+  await page.getByLabel("支付日期从").fill("2026-12-01");
+  await page.getByLabel("至", { exact: true }).fill("2026-12-02");
+  await page.getByRole("textbox", { name: "订单、用户或商家 ID" }).fill("CAPTURE1");
+  await page.getByRole("button", { name: "搜索" }).click();
+  await expect.poll(() => requests.some(url => url.searchParams.get("source") === "pwa" &&
+    url.searchParams.get("from") === "2026-12-01" && url.searchParams.get("to") === "2026-12-02" &&
+    url.searchParams.get("q") === "CAPTURE1")).toBe(true);
+  await expect(page.getByText("待确认").first()).toBeVisible();
+  await page.getByText("查看订单详情").click();
+  await expect(page.getByText("CAPTURE1")).toBeVisible();
+  await expect(page.getByText("系统订单 ID")).toBeVisible();
+});
+
+test("已续期订单仅在可安全撤销时显示退款", async ({ page }) => {
+  await setup(page, { ...base, status: "processed", renewal_applied_at: "2026-12-01T10:00:00Z",
+    fulfillment_state: "applied", reversal_eligible: true });
+  await expect(page.getByRole("button", { name: "申请退款" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "手动续期" })).toHaveCount(0);
 });

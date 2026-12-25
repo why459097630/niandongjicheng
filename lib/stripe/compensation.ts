@@ -366,7 +366,7 @@ async function scheduleRetryOrManualReview(
     status: "manual_review_required",
     failed_at: nowIso,
     error: errorMessage,
-    retry_count: nextRetryCount,
+    retry_count: Math.min(nextRetryCount, maxRetry),
     next_retry_at: null,
     last_retry_at: nowIso,
     compensation_status: "manual_review_required",

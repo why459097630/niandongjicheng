@@ -13,10 +13,13 @@ export class RenewalRequestError extends Error {
 }
 
 export async function createCloudRenewalCheckout(input: {
-  userId: string; storeId: string; renewId: CloudRenewId; returnUrl: string; cancelUrl: string; source: "web" | "pwa";
+  userId: string; storeId: string; renewId: CloudRenewId; returnUrl: string; cancelUrl: string; source: "web" | "pwa"; expectedAmount?: number; expectedCurrency?: string;
 }) {
   const amountCents = getPayPalRenewAmountCents(input.renewId);
   const currency = getPayPalCurrency();
+  if ((input.expectedAmount !== undefined && input.expectedAmount !== amountCents) ||
+      (input.expectedCurrency !== undefined && input.expectedCurrency.toUpperCase() !== currency))
+    throw new RenewalRequestError(409, "Prices changed. Review the renewal price before continuing.");
   const { data: profile, error: profileError } = await appCloud().from("store_pwa_profiles")
     .select("app_name").eq("store_id", input.storeId).maybeSingle();
   if (profileError) throw new Error("Unable to verify merchant name.");

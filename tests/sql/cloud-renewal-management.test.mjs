@@ -21,7 +21,7 @@ await db.exec(`
     from unnest(array['a','b','c','d']) as id;
 `);
 await db.exec(await read("app-cloud-migrations/20261224061931_cloud_renewal_refund_guard.sql"));
-await db.exec(await read("app-cloud-migrations/20261225033600_cloud_renewal_entitlement_control.sql"));
+await db.exec(await read("app-cloud-migrations/20261225035202_cloud_renewal_entitlement_control.sql"));
 
 test("同一订单只发放一次，订单起止与原状态留存", async () => {
   await db.exec("select * from public.apply_cloud_renewal('o1','a','30d')");
@@ -69,7 +69,7 @@ test("Web 订单来源、报价与优先级由数据库保留", async () => {
     paid_at timestamptz, stripe_session_id text, stripe_payment_intent_id text
   )`);
   await db.exec(await read("migrations/20261224163128_web_payment_checkout_reservation.sql"));
-  await db.exec(await read("migrations/20261225033553_cloud_renewal_order_management.sql"));
+  await db.exec(await read("migrations/20261225035211_cloud_renewal_order_management.sql"));
   const sql = "select * from public.ndjc_reserve_renew_checkout('11111111-1111-4111-8111-111111111111','store_1','30d',4900,'usd','paypal:renew_cloud:30d','c','i','t','pwa','Shop')";
   const order = (await db.query(sql)).rows[0];
   assert.equal(order.checkout_source, "pwa"); assert.equal(order.merchant_name, "Shop");

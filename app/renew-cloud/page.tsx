@@ -10,13 +10,22 @@ const RENEW_STORE_ID_STORAGE_KEY = "ndjc_renew_store_id";
 const RENEW_CLOUD_STATUS_STORAGE_KEY = "ndjc_renew_cloud_status";
 const RENEW_CLOUD_EXPIRES_AT_STORAGE_KEY = "ndjc_renew_cloud_expires_at";
 
-type RenewalStore = { store_id: string; service_status: string; service_end_at: string | null; delete_at: string | null };
+type RenewalQuote = { periods: Array<{ id: string; days: number; amountCents: number }>; currency: string };
+type RenewalStore = { store_id: string; service_status: string; service_end_at: string | null; delete_at: string | null } & RenewalQuote;
+
+function quoteMoney(cents: number, currency: string) {
+  try { return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(cents / 100); }
+  catch { return (cents / 100).toFixed(2) + " " + currency; }
+}
 
 async function fetchRenewalStore(storeId: string, signal?: AbortSignal): Promise<RenewalStore> {
   const response = await fetch("/api/cloud-renewal-status?storeId=" + encodeURIComponent(storeId), { cache: "no-store", signal });
   const data = await response.json();
   if (!response.ok || !data?.ok || data.store?.store_id !== storeId) throw new Error("Status unavailable");
-  return data.store;
+  if (!Array.isArray(data.periods) || !["30d","90d","180d"].every(id =>
+    data.periods.some((p: { id: string; amountCents: number }) => p.id === id && Number.isSafeInteger(p.amountCents) && p.amountCents > 0)) ||
+    typeof data.currency !== "string") throw new Error("Renewal quote unavailable");
+  return { ...data.store, periods: data.periods, currency: data.currency };
 }
 
 type RenewCloudBuildItem = {
@@ -46,9 +55,9 @@ function formatTime(value: string) {
 
 export default function CloudRenewPage() {
 const RENEW_OPTIONS = [
-  { id: "30d", label: "30 days", priceLabel: "$49", days: 30 },
-  { id: "90d", label: "90 days", priceLabel: "$139", days: 90 },
-  { id: "180d", label: "180 days", priceLabel: "$269", days: 180 },
+  { id: "30d", label: "30 days", days: 30 },
+  { id: "90d", label: "90 days", days: 90 },
+  { id: "180d", label: "180 days", days: 180 },
 ] as const;
 
   const [appName, setAppName] = useState("");
@@ -57,6 +66,7 @@ const RENEW_OPTIONS = [
   const [cloudExpiresAt, setCloudExpiresAt] = useState("");
   const [verifiedStore, setVerifiedStore] = useState<{ storeId: string; status: string; end: string | null; deletion: string | null } | null>(null);
   const [statusError, setStatusError] = useState(false);
+  const [quote, setQuote] = useState<{ storeId: string; value: RenewalQuote } | null>(null);
   const [statusAttempt, setStatusAttempt] = useState(0);
   const [isPageReady, setIsPageReady] = useState(false);
   const [isHeaderCompact, setIsHeaderCompact] = useState(false);
@@ -109,13 +119,26 @@ useEffect(() => {
     setSelectedRenewId(nextRenewId);
   }
 
-  setHasRenewSuccess(params.get("renewed") === "1");
+  setHasRenewSuccess(false);
   setAppName(nextAppName);
   setStoreId(nextStoreId);
   setCloudStatus(nextCloudStatus);
   setCloudExpiresAt(nextCloudExpiresAt);
   setIsPageReady(true);
 }, []);
+
+useEffect(() => {
+  if (!isPageReady || !storeId) return;
+  const params = new URLSearchParams(window.location.search);
+  const orderId = params.get("orderId");
+  if (params.get("renewed") !== "1" || !orderId) return;
+  const controller = new AbortController();
+  void fetch("/api/cloud-renewal-status?storeId=" + encodeURIComponent(storeId) + "&orderId=" +
+    encodeURIComponent(orderId), { cache: "no-store", signal: controller.signal })
+    .then(async response => { const data = await response.json(); if (response.ok && data.fulfilled) setHasRenewSuccess(true); })
+    .catch(() => {});
+  return () => controller.abort();
+}, [isPageReady, storeId]);
 
 useEffect(() => {
   if (!isPageReady || !storeId) return;
@@ -127,6 +150,7 @@ useEffect(() => {
       const store = await fetchRenewalStore(storeId, controller.signal);
       if (controller.signal.aborted) return;
       setVerifiedStore({ storeId, status: store.service_status, end: store.service_end_at, deletion: store.delete_at });
+      setQuote({ storeId, value: store });
       const availability = renewalAvailability(store.service_status, store.service_end_at, store.delete_at, Date.now());
       setCloudStatus(availability === "unavailable" ? "deleted" : availability === "payment" && store.service_end_at ? "read_only" : store.service_status);
       setCloudExpiresAt(store.service_end_at || "");
@@ -264,6 +288,7 @@ useEffect(() => {
   const markRenewalSuccessOnCurrentPage = async (input: {
     finalStoreId: string;
     finalRenewId: (typeof RENEW_OPTIONS)[number]["id"];
+    orderId?: string;
   }) => {
     if (!input.finalStoreId) {
       throw new Error("Missing renewed cloud store ID.");
@@ -279,6 +304,7 @@ useEffect(() => {
       storeId: input.finalStoreId,
       renewId: input.finalRenewId,
       renewed: "1",
+      ...(input.orderId ? { orderId: input.orderId } : {}),
     }).toString();
 
     window.history.replaceState(null, "", successUrl.toString());
@@ -303,21 +329,6 @@ useEffect(() => {
         setIsVerifyingPayment(true);
         setSubmitError("");
 
-        const captureKey = `ndjc_paypal_capture_${paypalOrderId}`;
-
-        if (window.sessionStorage.getItem(captureKey) === "1") {
-          const fallbackRenewId =
-            paypalRenewId === "30d" || paypalRenewId === "90d" || paypalRenewId === "180d"
-              ? paypalRenewId
-              : selectedRenewId;
-
-          await markRenewalSuccessOnCurrentPage({
-            finalStoreId: storeId,
-            finalRenewId: fallbackRenewId,
-          });
-          return;
-        }
-
         const response = await fetch("/api/paypal/capture-order", {
           method: "POST",
           headers: {
@@ -334,17 +345,14 @@ useEffect(() => {
         if (cancelled) return;
 
         if (!response.ok || !data?.ok) {
-          window.sessionStorage.removeItem(captureKey);
           throw new Error(data?.error || "Failed to capture PayPal renewal payment.");
         }
 
         if (!data.processed) {
-          window.sessionStorage.removeItem(captureKey);
           throw new Error(data.orderStatus === "manual_review_required"
             ? "Payment requires review. Please contact support."
             : "Payment is being processed. Please refresh this page shortly.");
         }
-        window.sessionStorage.setItem(captureKey, "1");
 
         const finalStoreId =
           typeof data?.storeId === "string" && data.storeId.trim()
@@ -362,9 +370,14 @@ useEffect(() => {
               ? paypalRenewId
               : selectedRenewId;
 
+        const verify = await fetch("/api/cloud-renewal-status?storeId=" + encodeURIComponent(finalStoreId) +
+          "&orderId=" + encodeURIComponent(String(data.orderId || "")), { cache: "no-store" });
+        const verified = await verify.json().catch(() => null);
+        if (!verify.ok || !verified?.fulfilled) throw new Error("Payment received. Cloud renewal is awaiting verification. Contact support before paying again.");
         await markRenewalSuccessOnCurrentPage({
           finalStoreId,
           finalRenewId,
+          orderId: data.orderId,
         });
       } catch (error) {
         if (!cancelled) {
@@ -499,7 +512,9 @@ useEffect(() => {
   const selectedRenewOption =
     RENEW_OPTIONS.find((option) => option.id === selectedRenewId) ?? RENEW_OPTIONS[0];
   const renewDays = selectedRenewOption.days;
-  const renewPrice = selectedRenewOption.priceLabel;
+  const currentQuote = quote?.storeId === storeId ? quote.value : null;
+  const selectedPrice = currentQuote?.periods.find(p => p.id === selectedRenewId)?.amountCents;
+  const renewPrice = selectedPrice && currentQuote ? quoteMoney(selectedPrice, currentQuote.currency) : "—";
   const now = Date.now();
   const verified = verifiedStore?.storeId === storeId ? verifiedStore : null;
   const availability = renewalAvailability(verified?.status, verified?.end, verified?.deletion, now);
@@ -565,7 +580,7 @@ useEffect(() => {
           ? "Deleted"
           : "Unknown";
 
-  const canRenewCloud = isPageReady && !statusError && Boolean(verified) && Boolean(storeId) && (availability === "scheduled" || availability === "payment");
+  const canRenewCloud = isPageReady && !statusError && Boolean(verified) && Boolean(currentQuote && selectedPrice) && Boolean(storeId) && (availability === "scheduled" || availability === "payment");
   const showRenewOptions = !isPageReady || (Boolean(storeId) && availability !== "unavailable");
   const cachedExpiryMs = cloudExpiresAt ? Date.parse(cloudExpiresAt) : NaN;
   const hasCachedPreview = !verified && (cloudStatus === "active" || cloudStatus === "read_only") && Number.isFinite(cachedExpiryMs);
@@ -839,8 +854,11 @@ useEffect(() => {
               {showRenewOptions && <div className="grid gap-3">
                 {RENEW_OPTIONS.map((option) => {
                   const isSelected = option.id === selectedRenewId;
-                  const dailyPrice = (Number(option.priceLabel.replace("$", "")) / option.days).toFixed(2);
-                  const isBestValue = option.id === "180d";
+                  const amount = currentQuote?.periods.find(p => p.id === option.id)?.amountCents;
+                  const priceLabel = amount && currentQuote ? quoteMoney(amount, currentQuote.currency) : "—";
+                  const dailyPrice = amount && currentQuote ? quoteMoney(Math.round(amount / option.days), currentQuote.currency) : "—";
+                  const best = currentQuote?.periods.reduce((a, b) => a.amountCents / a.days <= b.amountCents / b.days ? a : b);
+                  const isBestValue = option.id === best?.id;
 
                   return (
                     <button
@@ -856,7 +874,7 @@ useEffect(() => {
                       <div className="flex items-start justify-between gap-4">
                         <div>
                           <div className="flex flex-wrap items-center gap-2">
-                            <div className="text-[21px] font-extrabold leading-none tracking-[-0.03em] text-[#0f172a] md:text-[23px]">{option.priceLabel}</div>
+                            <div className="text-[21px] font-extrabold leading-none tracking-[-0.03em] text-[#0f172a] md:text-[23px]">{priceLabel}</div>
                             {isBestValue ? (
                               <div className="inline-flex items-center rounded-full border border-fuchsia-200 bg-fuchsia-50 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-fuchsia-600">
                                 Best value
@@ -870,13 +888,10 @@ useEffect(() => {
 
                           <div className="mt-2 space-y-1 text-[12px] leading-4 text-slate-500">
                             <div>
-                              {option.id === "30d"
-                                ? "Short extension"
-                                : option.id === "90d"
-                                  ? "Fewer renewals"
-                                  : "Best value"}
+                              {isBestValue ? "Best value" : option.id === "30d" ? "Short extension" :
+                                option.id === "90d" ? "Fewer renewals" : "Longer extension"}
                             </div>
-                            <div>${dailyPrice} / day</div>
+                            <div>{dailyPrice} / day</div>
                           </div>
                         </div>
 
@@ -925,6 +940,12 @@ useEffect(() => {
                       setStatusError(true);
                       throw new Error("Unable to verify cloud status. Please retry.");
                     }
+                    const latestPrice = latest.periods.find(p => p.id === selectedRenewId)?.amountCents;
+                    if (latestPrice !== selectedPrice || latest.currency !== currentQuote?.currency) {
+                      setQuote({ storeId, value: latest });
+                      setSubmitError("Prices changed. Review the updated price before continuing.");
+                      return;
+                    }
                     const latestAvailability = renewalAvailability(latest.service_status, latest.service_end_at, latest.delete_at, Date.now());
                     if (latestAvailability !== availability || latest.service_end_at !== verified?.end) {
                       setVerifiedStore({ storeId, status: latest.service_status, end: latest.service_end_at, deletion: latest.delete_at });
@@ -943,6 +964,8 @@ const response = await fetch("/api/paypal/create-renew-order", {
   body: JSON.stringify({
     storeId,
     renewId: selectedRenewId,
+    expectedAmount: selectedPrice,
+    expectedCurrency: currentQuote?.currency,
   }),
 });
 

@@ -128,6 +128,8 @@ export async function POST(request: NextRequest) {
 
     const checkout = await createCloudRenewalCheckout({
       userId: user.id, storeId, renewId, source: "web",
+      expectedAmount: typeof body.expectedAmount === "number" ? body.expectedAmount : undefined,
+      expectedCurrency: typeof body.expectedCurrency === "string" ? body.expectedCurrency : undefined,
       returnUrl: `${siteUrl}/renew-cloud?paypalSuccess=1&renewId=${encodeURIComponent(renewId)}`,
       cancelUrl: `${siteUrl}/renew-cloud?canceled=1`,
     });

@@ -76,12 +76,12 @@ test.afterEach(() => { globalThis.fetch = originalFetch; process.env = { ...orig
 test("PayPal 退款先锁定云端，再查询完成并释放续费占用", async () => {
   expect((await startRefund(id, "Duplicate")).status).toBe("refund_pending");
   expect(row.provider_refund_id).toBe("REFUND1");
-  expect(requests[0]).toContain("ndjc_prepare_renewal_refund");
+  expect(requests[0]).toContain("ndjc_lock_renewal_refund");
   expect(requests[1]).toContain("/captures/CAPTURE1/refund");
   providerStatus = "COMPLETED";
   expect((await reconcileRefund(id)).status).toBe("refunded");
   expect(row.status).toBe("refunded");
-  expect(requests.some(x => x.includes("ndjc_finish_renewal_refund"))).toBe(true);
+  expect(requests.some(x => x.includes("ndjc_complete_renewal_refund"))).toBe(true);
   const before = requests.length;
   await reconcileRefund(id);
   expect(requests.length).toBe(before);
@@ -125,5 +125,5 @@ test("退款金额不一致时保留待核对状态", async () => {
   expect((await startRefund(id, "Duplicate")).ok).toBe(false);
   expect(row.status).toBe("refund_pending");
   expect(row.provider_refund_status).toBe("amount_mismatch");
-  expect(requests.some(x => x.includes("ndjc_finish_renewal_refund"))).toBe(false);
+  expect(requests.some(x => x.includes("ndjc_complete_renewal_refund"))).toBe(false);
 });

@@ -1,11 +1,12 @@
-export const orderCategories = ["processing", "review", "refund_pending", "refunded"] as const;
+export const orderCategories = ["unfulfilled", "processing", "renewed", "refund_pending", "refunded"] as const;
 export type OrderCategory = typeof orderCategories[number];
 export type OrderFilter = OrderCategory | "all";
 
 export const categoryQueries: Record<OrderFilter, string> = {
-  all: "status.in.(paid,processing,failed,manual_review_required,refund_pending,refunded)",
+  all: "paid_at.not.is.null",
+  unfulfilled: "status.eq.manual_review_required,and(status.eq.failed,or(compensation_status.is.null,compensation_status.not.in.(pending_retry,retrying)))",
   processing: "status.in.(paid,processing),and(status.eq.failed,compensation_status.in.(pending_retry,retrying))",
-  review: "status.eq.manual_review_required,and(status.eq.failed,compensation_status.not.in.(pending_retry,retrying))",
+  renewed: "status.eq.processed",
   refund_pending: "status.eq.refund_pending",
   refunded: "status.eq.refunded",
 };
@@ -13,8 +14,9 @@ export const categoryQueries: Record<OrderFilter, string> = {
 export function getOrderCategory(order: { status: string; compensation_status?: string | null }): OrderCategory {
   if (order.status === "refunded") return "refunded";
   if (order.status === "refund_pending") return "refund_pending";
+  if (order.status === "processed") return "renewed";
   if (order.status === "manual_review_required" ||
-      (order.status === "failed" && !["pending_retry", "retrying"].includes(order.compensation_status || ""))) return "review";
+      (order.status === "failed" && !["pending_retry", "retrying"].includes(order.compensation_status || ""))) return "unfulfilled";
   return "processing";
 }
 
@@ -30,4 +32,7 @@ export type AdminPaymentOrder = {
   refunded_at: string | null; refund_started_at: string | null; provider_refund_id: string | null;
   provider_refund_status: string | null; stripe_refund_id: string | null;
   renewal_applied_at: string | null; build_started_at: string | null;
+  checkout_source?: "web" | "pwa" | null; merchant_name?: string | null;
+  fulfillment_state?: "applied" | "missing" | "reversed" | "unknown";
+  renewal_start_at?: string | null; renewal_end_at?: string | null; reversal_eligible?: boolean;
 };

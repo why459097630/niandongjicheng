@@ -102,7 +102,7 @@ function rpc(cloud, name, args) {
     const order = { id: randomUUID(), order_kind: "renew_cloud", user_id: args.p_user_id,
       store_id: args.p_store_id, renew_id: args.p_renew_id, status: "created",
       amount_subtotal: args.p_amount, amount_total: args.p_amount, currency: args.p_currency,
-      price_id: args.p_price_id, payload_ciphertext: args.p_ciphertext, payload_iv: args.p_iv,
+      price_id: args.p_price_id, checkout_source: args.p_source || null, merchant_name: args.p_merchant_name || null, payload_ciphertext: args.p_ciphertext, payload_iv: args.p_iv,
       payload_tag: args.p_tag, created_at: nowIso, updated_at: nowIso };
     orders.push(order); return order;
   }
@@ -170,13 +170,39 @@ function rpc(cloud, name, args) {
   if (name === "ndjc_begin_cloud_renewal") { state.renewals[args.p_order_id] = { store: args.p_store_id }; return true; }
   if (name === "ndjc_record_renewal_payment" || name === "ndjc_prepare_renewal_refund" ||
       name === "ndjc_finish_renewal_refund") return true;
+  if (name === "ndjc_lock_renewal_refund") {
+    const key = args.p_order_id;
+    const receipt = table(true, "cloud_renewal_applications").find(r => r.order_id === key);
+    if (receipt && !receipt.reversed_at && (!receipt.renewal_start_at || Date.parse(receipt.renewal_start_at) <= Date.now()))
+      throw Error("Renewal requires manual review");
+    const guards = table(true, "ndjc_renewal_refund_guards");
+    if (!guards.some(g => g.order_id === key)) guards.push({ order_id: key, store_id: args.p_store_id });
+    return true;
+  }
+  if (name === "ndjc_complete_renewal_refund") {
+    const receipt = table(true, "cloud_renewal_applications").find(r => r.order_id === args.p_order_id);
+    if (receipt && !receipt.reversed_at) {
+      const store = table(true, "stores").find(s => s.store_id === args.p_store_id);
+      Object.assign(store, { service_end_at: receipt.previous_service_end_at, delete_at: receipt.previous_delete_at,
+        service_status: receipt.previous_status, is_write_allowed: receipt.previous_write_allowed });
+      receipt.reversed_at = nowIso;
+    }
+    return true;
+  }
   if (name === "apply_cloud_renewal") {
     const store = table(true,"stores").find(x => x.store_id === args.p_store_id);
     if (!store) throw Error("Store missing");
     const key = args.p_order_id;
+    if (table(true,"ndjc_renewal_refund_guards").some(g => g.order_id === key)) throw Error("Renewal blocked for refund");
     if (!state.renewals[key]?.applied) {
       const days = Number(String(args.p_renew_id || "30d").replace("d","")) || 30;
-      store.service_end_at = new Date(Math.max(Date.now(), Date.parse(store.service_end_at) || 0) + days*86400000).toISOString();
+      const start = new Date(Math.max(Date.now(), Date.parse(store.service_end_at) || 0)).toISOString();
+      const previous = { previous_service_end_at: store.service_end_at, previous_delete_at: store.delete_at,
+        previous_status: store.service_status, previous_write_allowed: store.is_write_allowed ?? true };
+      store.service_end_at = new Date(Date.parse(start) + days*86400000).toISOString();
+      store.delete_at = new Date(Date.parse(store.service_end_at) + 14*86400000).toISOString();
+      table(true,"cloud_renewal_applications").push({ order_id: key, store_id: args.p_store_id,
+        renew_id: args.p_renew_id, renewal_start_at: start, service_end_at: store.service_end_at, applied_at: nowIso, ...previous });
       store.service_status = "active";
       state.renewals[key] = { ...state.renewals[key], applied: true };
     }

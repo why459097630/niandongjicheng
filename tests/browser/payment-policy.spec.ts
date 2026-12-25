@@ -33,7 +33,7 @@ test("退款核对金额币种、状态和重放时间", () => {
 
 test("补偿和退款分类保持互斥", () => {
   expect(getOrderCategory({ status: "failed", compensation_status: "pending_retry" })).toBe("processing");
-  expect(getOrderCategory({ status: "failed", compensation_status: "none" })).toBe("review");
+  expect(getOrderCategory({ status: "failed", compensation_status: "none" })).toBe("unfulfilled");
   expect(getOrderCategory({ status: "refund_pending" })).toBe("refund_pending");
   expect(getOrderCategory({ status: "refunded" })).toBe("refunded");
 });

@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { ids, reset, seed, signIn, state, fault } from "../fixtures/integration";
+import { ids, reset, seed, signIn, state, fault, session } from "../fixtures/integration";
 
 const storeId = "store_000001";
 const orderId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -317,4 +317,68 @@ test("管理员手动重试失败后可再次处理，不能重复发放或退�
   expect((await retry()).status()).toBe(200);
   expect((await state(request)).cloud.stores[0].service_end_at).toBe(completed.cloud.stores[0].service_end_at);
   expect((await context.request.post("/api/admin/orders/refund", { data: { orderId: retryOrderId, action: "start", reason: "test" } })).status()).toBe(409);
+});
+
+test("PWA 续费归属、后台来源筛选与 PayPal 外部退款同步", async ({ context, request }) => {
+  await setup(request);
+  const initial = await state(request);
+  await seed(request, { cloud: { ...initial.cloud,
+    stores: [{ ...store(), is_write_allowed: true }],
+    store_memberships: [{ store_id: storeId, auth_user_id: ids.alice, is_active: true }],
+    store_pwa_profiles: [{ store_id: storeId, app_name: "Alice Shop" }] } });
+  const headers = { Authorization: "Bearer " + session("alice").access_token };
+  const post = (data: object) => request.post("/api/merchant-cloud-renewal", { data: { storeId, ...data }, headers });
+  expect((await post({ action: "quote" })).status()).toBe(200);
+  expect((await post({ action: "checkout", renewId: "30d", expectedAmount: "1", expectedCurrency: "USD" })).status()).toBe(409);
+  const checkout = await (await post({ action: "checkout", renewId: "30d" })).json();
+  expect(checkout.ok).toBe(true);
+  let snapshot = await state(request);
+  const paypal = snapshot.paypal["PAYPAL-1"];
+  paypal.status = "APPROVED";
+  await seed(request, { paypal: snapshot.paypal });
+  expect(await (await post({ action: "status", orderId: checkout.orderId })).json()).toMatchObject({ status: "processed" });
+  snapshot = await state(request);
+  expect(snapshot.tables.web_stripe_orders[0]).toMatchObject({ checkout_source: "pwa", merchant_name: "Alice Shop" });
+  expect(Date.parse(snapshot.cloud.stores[0].service_end_at) - Date.parse(end)).toBe(30 * 86400000);
+  expect((await request.post("/api/merchant-cloud-renewal", { headers: { Authorization: "Bearer " + session("bob").access_token },
+    data: { action: "status", storeId, orderId: checkout.orderId } })).status()).toBe(403);
+  await signIn(context, "admin");
+  const list = await (await context.request.get("/api/admin/orders?source=pwa&q=CAPTURE-PAYPAL-1")).json();
+  expect(list.items).toHaveLength(1);
+  expect(list.items[0]).toMatchObject({ id: checkout.orderId, fulfillment_state: "applied", reversal_eligible: true });
+  expect((await (await context.request.get("/api/admin/orders?source=web")).json()).items).toHaveLength(0);
+  await seed(request, { refunds: { "external": { id: "REFUND-external", status: "COMPLETED", amount: { value: "49.00", currency_code: "USD" } } } });
+  const event = { id: "REFUND-EVENT", event_type: "PAYMENT.CAPTURE.REFUNDED",
+    resource: { id: "REFUND-external", links: [{ rel: "up", href: "https://api.paypal.com/v2/payments/captures/CAPTURE-PAYPAL-1" }] } };
+  expect((await request.post("/api/paypal/webhook", { data: event })).status()).toBe(400);
+  for (let i = 0; i < 2; i++)
+    expect((await request.post("/api/paypal/webhook", { data: event, headers: { "paypal-transmission-sig": "fixture-valid" } })).status()).toBe(200);
+  snapshot = await state(request);
+  expect(snapshot.tables.web_stripe_orders[0].status).toBe("refunded");
+  expect(snapshot.cloud.stores[0].service_end_at).toBe(end);
+  expect(snapshot.cloud.cloud_renewal_applications[0].reversed_at).toBeTruthy();
+  expect(await (await post({ action: "status", orderId: checkout.orderId })).json()).toMatchObject({ status: "refunded" });
+});
+
+test("续期失败最多安排三次自动重试，之后仅人工处理", async ({ context, request }) => {
+  await setup(request);
+  await signIn(context, "alice");
+  const created = await (await context.request.post("/api/paypal/create-renew-order", { data: { storeId, renewId: "30d" } })).json();
+  const initial = await state(request);
+  initial.paypal[created.paypalOrderId].status = "APPROVED";
+  await seed(request, { paypal: initial.paypal });
+  await fault(request, "POST /rest/v1/rpc/apply_cloud_renewal", 4);
+  await context.request.post("/api/paypal/capture-order", { data: { paypalOrderId: created.paypalOrderId, expectedKind: "renew_cloud" } });
+  for (let retry = 1; retry <= 3; retry++) {
+    const current = await state(request);
+    const order = current.tables.web_stripe_orders[0];
+    expect(order).toMatchObject({ status: "failed", compensation_status: "pending_retry", retry_count: retry });
+    order.next_retry_at = new Date(Date.now() - 60000).toISOString();
+    await seed(request, { tables: current.tables });
+    expect((await request.get("/api/stripe/compensate", { headers: { Authorization: "Bearer fixture-cron-secret" } })).status()).toBe(200);
+  }
+  const final = await state(request);
+  expect(final.tables.web_stripe_orders[0]).toMatchObject({ status: "manual_review_required", retry_count: 3 });
+  expect(final.cloud.stores[0].service_end_at).toBe(end);
+  expect(final.calls.filter((c: { path: string }) => c.path.includes("/__paypal/v2/checkout/orders/") && c.path.endsWith("/capture"))).toHaveLength(1);
 });

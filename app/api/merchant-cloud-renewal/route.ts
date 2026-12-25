@@ -4,6 +4,7 @@ import { getPayPalCurrency, getPayPalRenewAmountCents } from "@/lib/paypal/prici
 import { getPayPalOrder } from "@/lib/paypal/client";
 import { completePayPalOrder } from "@/lib/paypal/completeOrder";
 import { getOrderById } from "@/lib/stripe/orders";
+import { appCloud } from "@/lib/build/appCloud";
 
 export const runtime = "nodejs";
 const headers = {
@@ -43,12 +44,24 @@ export async function POST(request: Request) {
       if (!order || order.order_kind !== "renew_cloud" || order.store_id !== storeId || order.user_id !== userId) {
         throw new RenewalRequestError(404, "Renewal order not found.");
       }
+      if (order.status === "processed") {
+        const { data: receipt, error } = await appCloud().from("cloud_renewal_applications")
+          .select("reversed_at").eq("order_id", order.id).eq("store_id", storeId).maybeSingle();
+        if (error) throw new Error("Unable to verify renewal.");
+        return json({ ok: true, status: receipt && !receipt.reversed_at ? "processed" : "verification_pending" });
+      }
       if (order.status === "checkout_created" && order.stripe_session_id) {
         const paypal = await getPayPalOrder(order.stripe_session_id);
         if (paypal.status === "APPROVED" || paypal.status === "COMPLETED") {
           const result = await completePayPalOrder(order.stripe_session_id, "renew_cloud",
             paypal.status === "COMPLETED" ? paypal : undefined);
-          return json({ ok: true, status: result.processed ? "processed" : "processing" });
+          if (result.processed) {
+            const { data: receipt, error } = await appCloud().from("cloud_renewal_applications")
+              .select("reversed_at").eq("order_id", order.id).eq("store_id", storeId).maybeSingle();
+            if (error) throw new Error("Unable to verify renewal.");
+            return json({ ok: true, status: receipt && !receipt.reversed_at ? "processed" : "verification_pending" });
+          }
+          return json({ ok: true, status: result.orderStatus });
         }
       }
       return json({ ok: true, status: order.status });
@@ -62,7 +75,9 @@ export async function POST(request: Request) {
     if (base.protocol !== "https:" && base.hostname !== "localhost") throw new Error("Invalid SITE_URL.");
     const callback = `${siteUrl}/api/merchant-cloud-renewal/return`;
     const checkout = await createCloudRenewalCheckout({
-      userId, storeId, renewId: body.renewId, returnUrl: callback, cancelUrl: `${callback}?canceled=1`,
+      userId, storeId, renewId: body.renewId, source: "pwa",
+      expectedAmount: typeof body.expectedAmount === "string" ? Number(body.expectedAmount) : undefined,
+      expectedCurrency: typeof body.expectedCurrency === "string" ? body.expectedCurrency : undefined, returnUrl: callback, cancelUrl: `${callback}?canceled=1`,
     });
     return json({ ok: true, orderId: checkout.orderId, url: checkout.url });
   } catch (error) {
