@@ -3,7 +3,7 @@ import LegalPageShell from "@/components/legal/LegalPageShell";
 
 export const metadata: Metadata = {
   title: "Trust & Security | Think it Done",
-  description: "How Think it Done handles payment, delivery, support, cloud service, and business data.",
+  description: "Learn how Think it Done handles customer hub generation, cloud access, payments, support, and business data.",
 };
 
 export default function TrustPage() {
@@ -11,76 +11,70 @@ export default function TrustPage() {
     <LegalPageShell
       badge="Trust"
       title="Trust & Security"
-      description="Think it Done helps local businesses create a branded PWA customer hub with clear payment, delivery, support, and data handling."
+      description="Learn how Think it Done handles customer hub generation, cloud access, payments, support, and business data."
     >
       <div className="space-y-8 text-[15px] leading-[1.85] text-[#475569]">
         <section>
           <h2 className="text-xl font-bold tracking-[-0.02em] text-[#0f172a]">
-            What Think it Done provides
+            Free generation and cloud access
           </h2>
           <p className="mt-3">
-            Think it Done helps local businesses create a branded PWA customer hub that customers can open by link or QR code, save to their home screen, and use like a lightweight app.
-          </p>
-          <p className="mt-3">
-            A customer hub can include business information, product or service listings, bookings, announcements, customer chat, and basic customer-facing updates.
+            Think it Done lets local businesses generate a branded PWA customer hub for free. Each hub includes 14 days of full cloud access for features such as bookings, customer chat, and announcements.
           </p>
         </section>
 
         <section>
           <h2 className="text-xl font-bold tracking-[-0.02em] text-[#0f172a]">
-            Payment and delivery
+            Manual cloud renewal
           </h2>
           <p className="mt-3">
-            Paid generation is designed to create a downloadable PWA package and a cloud-connected customer hub setup after successful processing.
+            After the trial, merchants can choose a 30-day, 90-day, or 180-day cloud renewal. Renewal is initiated by the merchant. We do not automatically charge for another period.
           </p>
           <p className="mt-3">
-            If generation fails or a payment-related issue occurs, contact support so the issue can be reviewed.
+            If you renew before expiry, the new period starts from the current expiry date. If the service has expired and is still eligible for renewal, the period starts when payment succeeds.
           </p>
         </section>
 
         <section>
           <h2 className="text-xl font-bold tracking-[-0.02em] text-[#0f172a]">
-            Cloud service
+            Payment and order support
           </h2>
           <p className="mt-3">
-            Paid users may receive an initial cloud service period. After that period, the cloud service may need to be renewed to keep cloud features available.
-          </p>
-          <p className="mt-3">
-            If cloud service expires, the app may be limited, and stored cloud data may be deleted after the stated retention period if service is not renewed.
+            Payment providers process renewal payments. If a payment is duplicated, fails, or does not result in the expected cloud access, contact support with the order details so we can review the payment and service records.
           </p>
         </section>
 
         <section>
           <h2 className="text-xl font-bold tracking-[-0.02em] text-[#0f172a]">
-            Business data handling
+            Cloud data and access
           </h2>
           <p className="mt-3">
-            Store data is separated by business account. Uploaded content, customer messages, appointments, announcements, and related records are used to provide customer hub functionality.
+            After expiry, cloud data is read-only for 14 days. If the service is not renewed within that period, cloud data is scheduled for deletion and the hub can no longer be renewed.
           </p>
           <p className="mt-3">
-            Think it Done does not sell customer data.
+            Merchant access to cloud renewal is checked against the relevant business account. See the <a href="/privacy" className="font-semibold underline">Privacy Policy</a> for details on data handling.
           </p>
         </section>
 
         <section>
           <h2 className="text-xl font-bold tracking-[-0.02em] text-[#0f172a]">
-            Support
+            Independent developer
           </h2>
           <p className="mt-3">
-            For bugs, feature suggestions, payment issues, generation issues, or account questions, contact support at{" "}
+            Think it Done is built and maintained by an independent developer. Feedback and bug reports help guide improvements.
+          </p>
+        </section>
+
+        <section>
+          <h2 className="text-xl font-bold tracking-[-0.02em] text-[#0f172a]">
+            Contact
+          </h2>
+          <p className="mt-3">
+            For questions, contact{" "}
             <a className="font-semibold text-[#0f172a] underline underline-offset-4" href="mailto:support@thinkitdoneapp.com">
               support@thinkitdoneapp.com
             </a>
             .
-          </p>
-        </section>
-
-        <section>
-          <h2 className="text-xl font-bold tracking-[-0.02em] text-[#0f172a]">
-            Independent builder notice
-          </h2>
-          <p className="mt-3">
-            Think it Done is currently built and maintained by an independent developer. The product is actively improved based on real business feedback, bug reports, and practical use cases.
           </p>
         </section>
       </div>
