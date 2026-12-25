@@ -63,14 +63,16 @@ function OrderCard({ order, busy, onAction }: {
       <span className="text-xs font-semibold text-slate-500">{provider === "paypal" ? "PayPal" : provider === "stripe" ? "Stripe" : "平台待核对"}</span>
       <span className="ml-auto text-lg font-bold text-slate-950">{money(order)}</span>
     </div>
-    <div className="mt-3 grid gap-2 sm:grid-cols-3">
-      {[["商户 ID", order.store_id || "—"], ["支付时间", date(order.paid_at)], ["套餐天数", order.renew_id || "—"],
-        ["起算日期", order.renewal_start_at ? date(order.renewal_start_at) : "待确认"],
-        ["到期日期", order.renewal_end_at ? date(order.renewal_end_at) : "待确认"]].map(([label, value]) =>
-        <div key={label} className="min-w-0 rounded-2xl border border-slate-100 bg-slate-50/70 px-3 py-2">
-          <div className="text-xs text-slate-500">{label}</div>
-          <div className="mt-1 break-all text-sm font-semibold text-slate-800">{value}</div>
-        </div>)}
+    <div className="mt-3 min-w-0 overflow-x-auto" role="region" aria-label="支付记录摘要" tabIndex={0}>
+      <div className="grid min-w-[49rem] grid-cols-[minmax(11rem,1.4fr)_minmax(10rem,1fr)_minmax(5.5rem,0.65fr)_minmax(10rem,1fr)_minmax(10rem,1fr)] gap-2">
+        {[["商户 ID", order.store_id || "—"], ["支付时间", date(order.paid_at)], ["套餐天数", order.renew_id || "—"],
+          ["起算日期", order.renewal_start_at ? date(order.renewal_start_at) : "待确认"],
+          ["到期日期", order.renewal_end_at ? date(order.renewal_end_at) : "待确认"]].map(([label, value]) =>
+          <div key={label} className="min-w-0 rounded-2xl border border-slate-100 bg-slate-50/70 px-3 py-2">
+            <div className="text-xs text-slate-500">{label}</div>
+            <div className={"mt-1 text-sm font-semibold text-slate-800 " + (label === "商户 ID" ? "break-all" : "whitespace-nowrap")}>{value}</div>
+          </div>)}
+      </div>
     </div>
     <div className="mt-3 flex flex-wrap items-center gap-2">
       {canRetryOrder && <button className={primary} disabled={busy} onClick={() => void onAction(order.id, "retry")}>{needsFinalization ? "补写完成状态" : order.order_kind === "renew_cloud" ? "手动续期" : "重试处理"}</button>}
