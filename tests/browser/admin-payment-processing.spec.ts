@@ -20,11 +20,11 @@ async function setup(page: Page, initial = base) {
   await page.route("**/api/admin/orders?*", async route => {
     const url = new URL(route.request().url());
     const status = url.searchParams.get("status");
-    const category = order.status === "refunded" ? "refunded" : order.status === "refund_pending" ? "refund_pending" : order.status === "processed" ? "renewed" : "unfulfilled";
+    const category = order.status === "payment_reversed" ? "reversed" : order.status === "refunded" ? "refunded" : order.status === "refund_pending" ? "refund_pending" : order.status === "processed" ? "renewed" : "unfulfilled";
     const items = status === "all" || status === category ? [order] : [];
     await route.fulfill({ json: { ok: true, items, total: items.length, pageSize: 20,
       stats: { processing: 0, renewed: 0, unfulfilled: category === "unfulfilled" ? 1 : 0,
-        refund_pending: category === "refund_pending" ? 1 : 0, refunded: category === "refunded" ? 1 : 0 } } });
+        refund_pending: category === "refund_pending" ? 1 : 0, refunded: category === "refunded" ? 1 : 0, reversed: category === "reversed" ? 1 : 0 } } });
   });
   await page.route("**/api/admin/orders/refund", async route => {
     const body = route.request().postDataJSON();
@@ -214,4 +214,22 @@ test("续期提交期间不能重复确认或取消", async ({ page }) => {
   release();
   await expect(dialog).toHaveCount(0);
   expect(count).toBe(1);
+});
+
+test("撤销付款单独筛选，禁用续期和退款并展示核对信息", async ({ page }) => {
+  const actions = await setup(page, { ...base, status: "payment_reversed", payment_reversed_at: "2026-12-02T10:00:00Z",
+    provider_reversal_event_id: "REVERSAL-1", reversal_cloud_state: "review" });
+  await expect(page.getByText("支付已撤销，权益待人工核对")).toBeVisible();
+  await page.getByRole("button", { name: "支付已撤销", exact: true }).click();
+  await expect(page.getByRole("button", { name: "手动续期" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "申请退款" })).toBeDisabled();
+  await page.getByText("查看订单详情").click();
+  await expect(page.getByText("REVERSAL-1")).toBeVisible();
+  expect(actions).toEqual([]);
+});
+
+test("关闭后收到付款只允许核对退款，禁止人工补发", async ({ page }) => {
+  await setup(page, { ...base, unpaid_closed_at: "2026-12-01T10:00:00Z" });
+  await expect(page.getByRole("button", { name: "手动续期" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "申请退款" })).toBeEnabled();
 });

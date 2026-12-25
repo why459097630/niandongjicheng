@@ -12,7 +12,8 @@ const fields = [
   "amount_total","currency","paid_at","created_at","updated_at","processed_at","retry_count",
   "manual_retry_count","next_retry_at","last_retry_at","error","refund_reason","refunded_at",
   "refund_started_at","provider_refund_id","provider_refund_status","stripe_refund_id",
-  "renewal_applied_at","build_started_at","checkout_source","merchant_name",
+  "renewal_applied_at","build_started_at","checkout_source","merchant_name","unpaid_closed_at",
+  "payment_reversed_at","provider_reversal_event_id","reversal_cloud_state",
 ].join(",");
 
 function dateBoundary(value: string | null, end: boolean) {
@@ -39,7 +40,7 @@ export async function GET(request: NextRequest) {
         (search && !/^[a-zA-Z0-9_-]{1,100}$/.test(search))) throw new RangeError();
     const db = createAdminClient();
     let list = db.from("web_stripe_orders").select(fields, { count: "exact" }).or(categoryQueries[filter])
-      .not("paid_at", "is", null).order("admin_priority").order("paid_at", { ascending: false })
+      .or("paid_at.not.is.null,status.eq.payment_reversed").order("admin_priority").order("paid_at", { ascending: false })
       .order("id", { ascending: false }).range((page - 1) * pageSize, page * pageSize - 1);
     if (source === "unknown") list = list.is("checkout_source", null);
     else if (source !== "all") list = list.eq("checkout_source", source);
@@ -54,7 +55,7 @@ export async function GET(request: NextRequest) {
     }
     const [result, ...counts] = await Promise.all([
       list, ...orderCategories.map(category => db.from("web_stripe_orders")
-        .select("id", { count: "exact", head: true }).not("paid_at", "is", null).or(categoryQueries[category])),
+        .select("id", { count: "exact", head: true }).or(categoryQueries[category]).or("paid_at.not.is.null,status.eq.payment_reversed")),
     ]);
     if (result.error || counts.some(item => item.error)) throw new Error("订单查询失败。");
     const items = (result.data || []) as unknown as AdminPaymentOrder[];

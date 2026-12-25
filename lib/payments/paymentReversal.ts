@@ -1,4 +1,4 @@
-import { appCloud, cloudRpc } from "@/lib/build/appCloud";
+import { cloudRpc } from "@/lib/build/appCloud";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { PayPalWebhookEvent } from "@/lib/paypal/client";
 import { getOrderBySessionId } from "@/lib/stripe/orders";

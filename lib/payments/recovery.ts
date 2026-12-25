@@ -8,8 +8,12 @@ import { recoverPaymentReversals } from "@/lib/payments/paymentReversal";
 import { reconcileRefund } from "@/lib/payments/refundService";
 
 export async function recoverPayments() {
-  const reversals = await recoverPaymentReversals();
-  const unpaidHolds = await recoverUnpaidRenewalHolds();
+  let reversals = 0;
+  let unpaidHolds = 0;
+  try { reversals = await recoverPaymentReversals(); }
+  catch (error) { console.error("Payment reversal recovery deferred", error); }
+  try { unpaidHolds = await recoverUnpaidRenewalHolds(); }
+  catch (error) { console.error("Unpaid renewal recovery deferred", error); }
   const db = createAdminClient();
   const cutoff = new Date(Date.now() - 30 * 60 * 1000).toISOString();
   // An interrupted worker may have applied an external operation. Require review.

@@ -44,6 +44,7 @@ export async function POST(request: Request) {
       if (!order || order.order_kind !== "renew_cloud" || order.store_id !== storeId || order.user_id !== userId) {
         throw new RenewalRequestError(404, "Renewal order not found.");
       }
+      if (order.status === "payment_reversed") return json({ ok: true, status: "manual_review_required", paymentReversed: true });
       if (order.status === "processed") {
         const { data: receipt, error } = await appCloud().from("cloud_renewal_applications")
           .select("reversed_at").eq("order_id", order.id).eq("store_id", storeId).maybeSingle();

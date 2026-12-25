@@ -1,17 +1,19 @@
-export const orderCategories = ["unfulfilled", "processing", "renewed", "refund_pending", "refunded"] as const;
+export const orderCategories = ["unfulfilled", "processing", "renewed", "refund_pending", "refunded", "reversed"] as const;
 export type OrderCategory = typeof orderCategories[number];
 export type OrderFilter = OrderCategory | "all";
 
 export const categoryQueries: Record<OrderFilter, string> = {
-  all: "paid_at.not.is.null",
+  all: "paid_at.not.is.null,status.eq.payment_reversed",
   unfulfilled: "status.eq.manual_review_required,and(status.eq.failed,or(compensation_status.is.null,compensation_status.not.in.(pending_retry,retrying)))",
   processing: "status.in.(paid,processing),and(status.eq.failed,compensation_status.in.(pending_retry,retrying))",
   renewed: "status.eq.processed",
   refund_pending: "status.eq.refund_pending",
   refunded: "status.eq.refunded",
+  reversed: "status.eq.payment_reversed",
 };
 
 export function getOrderCategory(order: { status: string; compensation_status?: string | null }): OrderCategory {
+  if (order.status === "payment_reversed") return "reversed";
   if (order.status === "refunded") return "refunded";
   if (order.status === "refund_pending") return "refund_pending";
   if (order.status === "processed") return "renewed";
@@ -34,5 +36,7 @@ export type AdminPaymentOrder = {
   renewal_applied_at: string | null; build_started_at: string | null;
   checkout_source?: "web" | "pwa" | null; merchant_name?: string | null;
   fulfillment_state?: "applied" | "missing" | "reversed" | "unknown";
+  unpaid_closed_at?: string | null; payment_reversed_at?: string | null; provider_reversal_event_id?: string | null;
+  reversal_cloud_state?: "blocked" | "reversed" | "review" | null;
   renewal_start_at?: string | null; renewal_end_at?: string | null; reversal_eligible?: boolean;
 };

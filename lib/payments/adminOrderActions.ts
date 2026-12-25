@@ -3,7 +3,7 @@ import { canStartRefund, getPaymentProvider } from "./orderSafety";
 
 export function getAdminOrderActions(order: AdminPaymentOrder) {
   const category = getOrderCategory(order);
-  const canRetry = category === "unfulfilled" && !order.refund_started_at && !order.provider_refund_id &&
+  const canRetry = category === "unfulfilled" && !order.unpaid_closed_at && !order.refund_started_at && !order.provider_refund_id &&
     !order.stripe_refund_id && Boolean(order.paid_at);
   const needsFinalization = (order.order_kind === "renew_cloud" &&
     (Boolean(order.renewal_applied_at) || order.fulfillment_state === "applied")) ||

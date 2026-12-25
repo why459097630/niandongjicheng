@@ -6,11 +6,11 @@ import { getAdminOrderActions } from "@/lib/payments/adminOrderActions";
 import { getOrderCategory, orderCategories, type AdminPaymentOrder, type OrderFilter } from "@/lib/payments/adminOrders";
 
 const labels: Record<OrderFilter, string> = {
-  all: "全部", unfulfilled: "已付款未续期", processing: "续期处理中", renewed: "续期成功", refund_pending: "退款处理中", refunded: "已退款",
+  all: "全部", unfulfilled: "已付款未续期", processing: "续期处理中", renewed: "续期成功", refund_pending: "退款处理中", refunded: "已退款", reversed: "支付已撤销",
 };
 const button = "rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50";
 const primary = "rounded-full bg-slate-950 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-700 disabled:opacity-50";
-const emptyStats = { unfulfilled: 0, processing: 0, renewed: 0, refund_pending: 0, refunded: 0 };
+const emptyStats = { unfulfilled: 0, processing: 0, renewed: 0, refund_pending: 0, refunded: 0, reversed: 0 };
 type ListResponse = { ok?: boolean; items?: AdminPaymentOrder[]; total?: number; pageSize?: number; stats?: typeof emptyStats; error?: string };
 
 function date(value: string | null) {
@@ -23,6 +23,8 @@ function money(order: AdminPaymentOrder) {
     (order.amount_total / 100).toFixed(2) + " " + order.currency.toUpperCase();
 }
 function statusText(order: AdminPaymentOrder) {
+  if (order.status === "payment_reversed") return order.reversal_cloud_state === "review" ? "支付已撤销，权益待人工核对" :
+    !order.reversal_cloud_state ? "支付已撤销，云端待核对" : "支付已撤销";
   if (order.order_kind === "renew_cloud" && order.status === "processed" &&
       order.fulfillment_state !== "applied") return "续期凭据待核对";
   if (getOrderCategory(order) === "unfulfilled" && order.fulfillment_state === "applied") return "已发放，待补写状态";
@@ -115,10 +117,10 @@ function OrderCard({ order, busy, actionError, onAction }: {
       <h3 className="text-base font-bold text-slate-950">{order.merchant_name || (order.order_kind === "renew_cloud" ? "云端续费" : "历史生成订单")}</h3>
       <span className="text-xs font-semibold text-slate-500">{order.checkout_source === "web" ? "Web" : order.checkout_source === "pwa" ? "PWA" : "来源未知"}</span>
       <span className={"rounded-full border px-3 py-1 text-xs font-semibold " +
-        (category === "unfulfilled" ? "border-amber-200 bg-amber-50 text-amber-700" :
+        (category === "unfulfilled" || category === "reversed" ? "border-amber-200 bg-amber-50 text-amber-700" :
           category === "refunded" ? "border-emerald-200 bg-emerald-50 text-emerald-700" :
             "border-sky-200 bg-sky-50 text-sky-700")}>{statusText(order)}</span>
-      <span className="text-xs font-semibold text-slate-500">付款已确认</span>
+      <span className="text-xs font-semibold text-slate-500">{order.status === "payment_reversed" ? "付款已撤销" : "付款已确认"}</span>
       <span className="text-xs font-semibold text-slate-500">{provider === "paypal" ? "PayPal" : provider === "stripe" ? "Stripe" : "平台待核对"}</span>
       <span className="ml-auto text-lg font-bold text-slate-950">{money(order)}</span>
     </div>
@@ -158,7 +160,8 @@ function OrderCard({ order, busy, actionError, onAction }: {
           ["创建时间", date(order.created_at)], ["自动重试次数", String(order.retry_count || 0)],
           ["人工重试次数", String(order.manual_retry_count || 0)], ["下次重试", date(order.next_retry_at)],
           ["退款编号", order.provider_refund_id || order.stripe_refund_id], ["退款状态", order.provider_refund_status],
-          ["退款时间", date(order.refunded_at)], ["退款原因", order.refund_reason],
+          ["撤销通知时间", order.payment_reversed_at ? date(order.payment_reversed_at) : null],
+          ["撤销事件 ID", order.provider_reversal_event_id], ["退款时间", date(order.refunded_at)], ["退款原因", order.refund_reason],
           ["处理说明", order.compensation_note], ["错误信息", order.error],
         ].filter(([, value]) => value).map(([label, value]) => <div key={label} className="min-w-0">
           <dt className="text-xs text-slate-500">{label}</dt><dd className="break-all font-medium">{value}
@@ -229,7 +232,7 @@ export default function AdminOrdersPanel() {
       <h2 className="text-xl font-bold text-slate-950">支付处理</h2>
       <p className="mt-1 text-sm text-slate-500">查看 Web 与 PWA 的付款、云端续期和退款记录。</p>
     </header>
-    <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
+    <div className="grid grid-cols-2 gap-2 md:grid-cols-6">
       {orderCategories.map(category => <button key={category} onClick={() => { setFilter(category); setPage(1); }}
         className={"rounded-[20px] border p-3 text-left transition " + (filter === category ? "border-violet-300 bg-violet-50" : "border-white/80 bg-white/80")}>
         <span className="text-xs font-semibold text-slate-500">{labels[category]}</span>

@@ -167,7 +167,36 @@ function rpc(cloud, name, args) {
     return null;
   }
   if (["ndjc_inc_dish_view_count","ndjc_inc_dish_click_count","ndjc_inc_announcement_view_count"].includes(name)) return true;
-  if (name === "ndjc_begin_cloud_renewal") { state.renewals[args.p_order_id] = { store: args.p_store_id }; return true; }
+  if (name === "ndjc_begin_cloud_renewal") {
+    const key = args.p_order_id;
+    if (table(true,"ndjc_renewal_refund_guards").some(g => g.order_id === key)) throw Error("Renewal blocked");
+    state.renewals[key] = { store: args.p_store_id };
+    const holds = table(true,"ndjc_renewal_holds");
+    if (!holds.some(h => h.order_id === key)) holds.push({ order_id: key, store_id: args.p_store_id, created_at: nowIso, paid_at: null });
+    return true;
+  }
+  if (name === "ndjc_close_unpaid_renewal" || name === "ndjc_handle_renewal_payment_reversal") {
+    const key = args.p_order_id, storeId = args.p_store_id;
+    const receipts = table(true,"cloud_renewal_applications");
+    const receipt = receipts.find(r => r.order_id === key);
+    const holds = table(true,"ndjc_renewal_holds");
+    if (receipt && receipt.store_id !== storeId) throw Error("Order mismatch");
+    if (name === "ndjc_close_unpaid_renewal" && (receipt || holds.some(h => h.order_id === key && h.paid_at)))
+      throw Error("Paid or applied renewal requires review");
+    const guards = table(true,"ndjc_renewal_refund_guards");
+    if (!guards.some(g => g.order_id === key)) guards.push({ order_id: key, store_id: storeId });
+    state.cloud.ndjc_renewal_holds = holds.filter(h => h.order_id !== key);
+    if (name === "ndjc_close_unpaid_renewal") return null;
+    if (!receipt) return "blocked";
+    if (receipt.reversed_at) return "reversed";
+    if (!receipt.renewal_start_at || Date.parse(receipt.renewal_start_at) <= Date.now() ||
+        receipts.some(r => r.store_id === storeId && r.order_id !== key && !r.reversed_at &&
+          Date.parse(r.applied_at) >= Date.parse(receipt.applied_at))) return "review";
+    const store = table(true,"stores").find(s => s.store_id === storeId);
+    if (store?.service_end_at !== receipt.service_end_at) return "review";
+    rpc(true,"ndjc_complete_renewal_refund",args);
+    return "reversed";
+  }
   if (name === "ndjc_record_renewal_payment" || name === "ndjc_prepare_renewal_refund" ||
       name === "ndjc_finish_renewal_refund") return true;
   if (name === "ndjc_lock_renewal_refund") {
@@ -204,6 +233,7 @@ function rpc(cloud, name, args) {
       table(true,"cloud_renewal_applications").push({ order_id: key, store_id: args.p_store_id,
         renew_id: args.p_renew_id, renewal_start_at: start, service_end_at: store.service_end_at, applied_at: nowIso, ...previous });
       store.service_status = "active";
+      state.cloud.ndjc_renewal_holds = table(true,"ndjc_renewal_holds").filter(h => h.order_id !== key);
       state.renewals[key] = { ...state.renewals[key], applied: true };
     }
     return true;
