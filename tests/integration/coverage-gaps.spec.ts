@@ -9,6 +9,7 @@ test("后台支付搜索、翻页、清除和筛选重置页码", async ({ page,
     id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
     user_id: ids.alice, store_id: `store_${String(i + 1).padStart(6, "0")}`,
     order_kind: "renew_cloud", status: "manual_review_required",
+    paid_at: new Date(now - i * 1000).toISOString(),
     created_at: new Date(now - i * 1000).toISOString(), updated_at: new Date(now).toISOString(),
   }));
   await seed(request, { tables: { web_stripe_orders: orders } });

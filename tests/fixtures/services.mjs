@@ -209,6 +209,8 @@ function rpc(cloud, name, args) {
     return true;
   }
   if (name === "ndjc_complete_renewal_refund") {
+    state.cloud.ndjc_renewal_holds = table(true, "ndjc_renewal_holds").filter(h =>
+      h.order_id !== args.p_order_id || h.store_id !== args.p_store_id);
     const receipt = table(true, "cloud_renewal_applications").find(r => r.order_id === args.p_order_id);
     if (receipt && !receipt.reversed_at) {
       const store = table(true, "stores").find(s => s.store_id === args.p_store_id);
