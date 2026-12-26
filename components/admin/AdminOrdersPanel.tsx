@@ -124,14 +124,14 @@ function OrderCard({ order, busy, actionError, onAction }: {
       <span className="text-xs font-semibold text-slate-500">{provider === "paypal" ? "PayPal" : provider === "stripe" ? "Stripe" : "平台待核对"}</span>
       <span className="ml-auto text-lg font-bold text-slate-950">{money(order)}</span>
     </div>
-    <div className="mt-3 min-w-0 overflow-x-auto" role="region" aria-label="支付记录摘要" tabIndex={0}>
-      <div className="grid min-w-[49rem] grid-cols-5 gap-2">
+    <div className="mt-3 min-w-0" role="region" aria-label="支付记录摘要">
+      <div className="grid grid-cols-2 gap-2 lg:grid-cols-5">
         {[["商户 ID", order.store_id || "—"], ["支付时间", date(order.paid_at)], ["套餐天数", order.renew_id || "—"],
           ["起算日期", order.renewal_start_at ? date(order.renewal_start_at) : "待确认"],
           ["到期日期", order.renewal_end_at ? date(order.renewal_end_at) : "待确认"]].map(([label, value]) =>
-          <div key={label} className="min-w-0 rounded-2xl border border-slate-100 bg-slate-50/70 px-3 py-2">
+          <div key={label} className="min-w-0 rounded-2xl border border-slate-100 bg-slate-50/70 px-2.5 py-2 sm:px-3">
             <div className="text-xs text-slate-500">{label}</div>
-            <div className={"mt-1 text-sm font-semibold text-slate-800 " + (label === "商户 ID" ? "break-all" : "whitespace-nowrap")}>{value}</div>
+            <div className="mt-1 break-words text-sm font-semibold text-slate-800 [overflow-wrap:anywhere]">{value}</div>
           </div>)}
       </div>
     </div>

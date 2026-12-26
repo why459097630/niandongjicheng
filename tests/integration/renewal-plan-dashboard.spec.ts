@@ -39,6 +39,14 @@ test("后台按套餐统计账号、期间和收入，刷新失败后可恢复",
   await expect(row("30 天").getByRole("cell")).toHaveText(["1", "1", "2", "2", "$147.00"]);
   await expect(row("90 天").getByRole("cell")).toHaveText(["1", "1", "1", "2", "$278.00"]);
   await expect(row("180 天").getByRole("cell")).toHaveText(["0", "1", "1", "1", "$269.00"]);
+  for (const width of [320, 360, 390, 768, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    const table = section.getByRole("table");
+    await expect(table.getByRole("columnheader")).toHaveCount(6);
+    await expect.poll(() => table.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await expect.poll(() => section.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await expect(row("30 天").getByRole("cell").last()).toBeVisible();
+  }
   await fault(request, "GET /rest/v1/web_stripe_orders");
   await page.getByRole("button", { name: "刷新" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "统计数据加载失败" })).toBeVisible();

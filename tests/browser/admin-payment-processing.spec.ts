@@ -141,28 +141,27 @@ test("已续期订单仅在可安全撤销时显示退款", async ({ page }) => 
   await expect(page.getByRole("button", { name: "手动续期" })).toBeDisabled();
 });
 
-test("支付记录的五个摘要字段保持同一行，窄屏可横向滚动", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
+test("支付记录摘要在窄屏分两列且桌面保持五列", async ({ page }) => {
   await setup(page, { ...base, store_id: "store_showcase_paid_000001",
     paid_at: "2026-12-31T15:59:59Z", renewal_start_at: "2026-12-31T15:59:59Z",
     renewal_end_at: "2027-03-31T15:59:59Z" });
   const summary = page.getByRole("region", { name: "支付记录摘要" });
   const fields = summary.locator(":scope > div > div");
   await expect(fields).toHaveCount(5);
-
-  for (const width of [1440, 390]) {
+  for (const [width, columns] of [[320, 2], [390, 2], [768, 2], [1280, 5]]) {
     await page.setViewportSize({ width, height: 900 });
     await expect.poll(async () => {
-      const boxes = await Promise.all((await fields.all()).map(field => field.boundingBox()));
-      return boxes.every((box, index) => box !== null && boxes[0] !== null && Math.abs(box.width - boxes[0].width) < 1 &&
-        Math.abs(box.y - boxes[0].y) < 1 && (index === 0 || (boxes[index - 1] !== null && box.x > boxes[index - 1]!.x)));
+      const boxes = await Promise.all(Array.from({ length: 5 }, (_, index) => fields.nth(index).boundingBox()));
+      if (boxes.some(box => !box)) return false;
+      return boxes.every((box, index) => {
+        const first = boxes[0]!;
+        const reference = boxes[index % columns]!;
+        return Math.abs(box!.width - first.width) < 1 && Math.abs(box!.x - reference.x) < 1 &&
+          (index < columns ? Math.abs(box!.y - first.y) < 1 : box!.y > first.y);
+      });
     }).toBe(true);
+    await expect.poll(() => summary.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   }
-
-  await expect.poll(() => summary.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
-  await summary.focus();
-  await page.keyboard.press("ArrowRight");
-  await expect.poll(() => summary.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
 });
 
 test("续期与退款取消不发送请求，键盘可关闭确认弹窗", async ({ page }) => {

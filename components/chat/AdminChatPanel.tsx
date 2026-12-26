@@ -663,7 +663,7 @@ export default function AdminChatPanel() {
       </div>
     </details>
 
-    <div className="grid h-[min(72dvh,760px)] min-h-[360px] gap-3 lg:grid-cols-[320px_minmax(0,1fr)]">
+    <div className="grid h-[min(72dvh,760px)] min-h-[min(240px,90dvh)] gap-3 lg:grid-cols-[320px_minmax(0,1fr)]">
       <section aria-label="会话列表" className={`${mobileThreadOpen ? "hidden lg:flex" : "flex"} min-h-0 flex-col rounded-[24px] border border-slate-200/80 bg-white/90 p-4 shadow-sm`}>
         <h3 className="text-lg font-bold tracking-[-0.03em] text-slate-950">会话列表</h3>
         <p className="mt-1 text-xs text-slate-500">未读会话优先显示</p>
@@ -724,7 +724,7 @@ export default function AdminChatPanel() {
       </section>
 
       <section aria-label="会话内容" className={`${mobileThreadOpen ? "flex" : "hidden lg:flex"} min-h-0 min-w-0 flex-col overflow-hidden rounded-[24px] border border-slate-200/80 bg-white/90 shadow-sm`}>
-        <header className="shrink-0 border-b border-slate-200 px-4 py-4 md:px-6">
+        <header className="shrink-0 border-b border-slate-200 px-4 py-4 md:px-6 [@media(max-height:500px)]:py-2">
           <button type="button" onClick={() => setMobileThreadOpen(false)}
             className={`mb-3 gap-2 lg:hidden ${chatSecondaryButton}`}>
             <ArrowLeft className="h-4 w-4" aria-hidden />返回会话列表
@@ -768,13 +768,13 @@ export default function AdminChatPanel() {
             </div>}
           {messageError && <div role="alert" className="mt-3 rounded-2xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{messageError}</div>}
         </div>
-        <div className="shrink-0 border-t border-slate-200 bg-white px-4 py-3 md:px-6">
+        <div className="shrink-0 border-t border-slate-200 bg-white px-4 py-3 md:px-6 [@media(max-height:500px)]:py-2">
           <textarea value={reply} onChange={e => {
             if (selectedConversationId) setReplyDrafts(current => ({ ...current, [selectedConversationId]: e.target.value.slice(0, MAX_ADMIN_REPLY_LENGTH) }));
           }} placeholder={selectedConversation?.status === "closed" ? "该会话已关闭..." : "写回复内容..."}
             rows={3} maxLength={MAX_ADMIN_REPLY_LENGTH} aria-label="客服回复"
             onKeyDown={e => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); void handleReply(); } }}
-            disabled={!selectedConversationId || selectedConversation?.status === "closed"} className={`${chatInput} resize-none`} />
+            disabled={!selectedConversationId || selectedConversation?.status === "closed"} className={`${chatInput} resize-none [@media(max-height:500px)]:h-10`} />
           <div className="mt-2 flex items-center justify-between gap-2">
             <span className="text-xs text-slate-500">Ctrl / ⌘ + Enter 发送</span>
             <button type="button" onClick={handleReply} aria-label="Send customer support reply"

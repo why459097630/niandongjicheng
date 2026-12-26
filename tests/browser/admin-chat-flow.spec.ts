@@ -92,6 +92,14 @@ test("Admin 收件箱支持查看、回复、历史分页和关闭会话", async
   await expect(page.getByRole("button", { name: /visitor@example.com/ })).toBeVisible();
   await openFirstSupportConversation(page);
   await expect(page.getByText("Need help", { exact: true }).last()).toBeVisible();
+  const originalViewport = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 360 });
+  const thread = page.getByRole("region", { name: "会话内容" });
+  if (!(await thread.isVisible())) await page.getByTestId("support-conversation").first().click();
+  await expect(thread).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "客服回复" })).toBeVisible();
+  await expect.poll(async () => (await thread.boundingBox())?.height ?? Infinity).toBeLessThan(360);
+  if (originalViewport) await page.setViewportSize(originalViewport);
 
   await page.getByPlaceholder("写回复内容...").fill("We can help");
   await page.getByRole("button", { name: "Send customer support reply" }).click();

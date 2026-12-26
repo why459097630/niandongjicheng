@@ -133,21 +133,26 @@ export default function AdminBusinessDashboard({ view, onOpenMerchants }: {
       <section aria-labelledby="renewal-plans-title" className={card + " p-4 md:p-5"}>
         <h2 id="renewal-plans-title" className="text-lg font-bold">云端续费套餐统计</h2>
         <p className="mt-1 text-xs text-slate-500">按成功续费的账号去重，同一账号购买不同套餐分别计数。累计收入按实际订单金额汇总。</p>
-        <div className="mt-3 overflow-x-auto">
-          <table className="w-full min-w-[520px] whitespace-nowrap text-left text-sm">
-            <thead className="text-xs text-slate-500"><tr>
-              <th scope="col" className="py-2 pr-3">续费套餐</th>
-              {periods.map(p => <th scope="col" key={p.id} className="px-2 py-2 text-right">{p.label}</th>)}
-              <th scope="col" className="py-2 pl-3 text-right">累计收入</th>
+        <div className="mt-3 min-w-0">
+          <table className="w-full table-fixed text-left text-[11px] sm:text-sm">
+            <colgroup>
+              <col className="w-[21%]" />
+              {periods.map(p => <col key={p.id} className="w-[13%]" />)}
+              <col className="w-[27%]" />
+            </colgroup>
+            <thead className="text-[10px] text-slate-500 sm:text-xs"><tr>
+              <th scope="col" className="py-2 pr-1 sm:pr-3">续费套餐</th>
+              {periods.map(p => <th scope="col" key={p.id} className="px-0.5 py-2 text-right sm:px-2">{p.label}</th>)}
+              <th scope="col" className="py-2 pl-1 text-right sm:pl-3">累计收入</th>
             </tr></thead>
             <tbody>{renewalPlanIds.map(id => {
               const plan = data.renewalPlans[id];
               return <tr key={id} className="border-t border-slate-100">
-                <th scope="row" className="py-2 pr-3 font-medium text-slate-700">{id.slice(0, -1)} 天</th>
-                {periods.map(p => <td key={p.id} className="px-2 py-2 text-right font-semibold tabular-nums text-slate-900">
+                <th scope="row" className="py-2 pr-1 font-medium text-slate-700 sm:pr-3">{id.slice(0, -1)} 天</th>
+                {periods.map(p => <td key={p.id} className="px-0.5 py-2 text-right font-semibold tabular-nums text-slate-900 sm:px-2">
                   {number.format(plan.accounts[p.id])}
                 </td>)}
-                <td className="py-2 pl-3 text-right font-semibold tabular-nums text-violet-700">{money(plan.revenue)}</td>
+                <td className="break-words py-2 pl-1 text-right font-semibold tabular-nums text-violet-700 [overflow-wrap:anywhere] sm:pl-3">{money(plan.revenue)}</td>
               </tr>;
             })}</tbody>
           </table>
