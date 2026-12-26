@@ -44,6 +44,27 @@ test("历史列表仅显示本人并支持分页和续费入口", async ({ page,
   await signIn(context, "alice");
   await page.goto("/history");
   await expect(page.getByText("Shop 0", { exact: true })).toBeVisible();
+  const originalViewport = page.viewportSize();
+  const grid = page.getByText("Cloud expires", { exact: true }).first().locator("..").locator("..");
+  const cells = grid.locator(":scope > div");
+  await expect(cells).toHaveCount(4);
+  for (const [width, columns] of [[390, 2], [768, 2], [1280, 4]]) {
+    await page.setViewportSize({ width, height: 900 });
+    const boxes = await Promise.all(Array.from({ length: 4 }, (_, index) => cells.nth(index).boundingBox()));
+    expect(boxes.every(Boolean)).toBeTruthy();
+    const [first, second, third, fourth] = boxes.map(box => box!);
+    expect(Math.abs(first.y - second.y)).toBeLessThan(2);
+    expect(Math.abs(first.width - second.width)).toBeLessThan(2);
+    if (columns === 2) {
+      expect(third.y).toBeGreaterThan(first.y);
+      expect(Math.abs(first.x - third.x)).toBeLessThan(2);
+      expect(Math.abs(second.x - fourth.x)).toBeLessThan(2);
+    } else {
+      expect(Math.abs(first.y - third.y)).toBeLessThan(2);
+      expect(Math.abs(first.y - fourth.y)).toBeLessThan(2);
+    }
+  }
+  if (originalViewport) await page.setViewportSize(originalViewport);
   await expect(page.getByText("Other Shop", { exact: true })).toHaveCount(0);
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await expect(page.getByText("Shop 11", { exact: true })).toBeVisible();

@@ -592,7 +592,7 @@ export default function HistoryPage() {
                       ) : null}
 
                       {item.stage === "success" ? (
-                        <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4 xl:gap-3">
+                        <div className="mt-4 grid grid-cols-2 gap-2.5 lg:grid-cols-4 xl:gap-3">
                           {[
                             { label: "Completed", value: item.completedAt ? formatTime(item.completedAt) : "—" },
                             { label: "Cloud expires", value: item.cloudExpiresAt ? formatTime(item.cloudExpiresAt) : "—" },
