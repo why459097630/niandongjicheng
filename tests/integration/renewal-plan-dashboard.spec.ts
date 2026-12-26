@@ -43,6 +43,8 @@ test("后台按套餐统计账号、期间和收入，刷新失败后可恢复",
     await page.setViewportSize({ width, height: 800 });
     const table = section.getByRole("table");
     await expect(table.getByRole("columnheader")).toHaveCount(6);
+    await expect(table.getByRole("columnheader").first()).toHaveCSS("font-size", "12px");
+    await expect(row("30 天").getByRole("cell").first()).toHaveCSS("font-size", "14px");
     await expect.poll(() => table.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     await expect.poll(() => section.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     await expect(row("30 天").getByRole("cell").last()).toBeVisible();
