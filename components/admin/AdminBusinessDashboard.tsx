@@ -134,27 +134,25 @@ export default function AdminBusinessDashboard({ view, onOpenMerchants }: {
         <h2 id="renewal-plans-title" className="text-lg font-bold">云端续费套餐统计</h2>
         <p className="mt-1 text-xs text-slate-500">按成功续费的账号去重，同一账号购买不同套餐分别计数。累计收入按实际订单金额汇总。</p>
         <div className="mt-3 min-w-0">
-          <table className="w-full text-left text-sm">
-            <thead className="whitespace-nowrap text-xs text-slate-500"><tr>
-              <th scope="col" className="w-px whitespace-nowrap py-2 pr-1 sm:w-auto sm:pr-3">续费套餐</th>
-              {periods.map(p => <th scope="col" key={p.id} className={p.id === "today"
-                ? "w-px whitespace-nowrap px-0.5 py-2 text-center sm:w-auto sm:px-2 sm:text-right"
-                : "px-0.5 py-2 text-center sm:px-2 sm:text-right"}>{p.label}</th>)}
-              <th scope="col" className="py-2 pl-1 text-right sm:pl-3">累计收入</th>
-            </tr></thead>
-            <tbody>{renewalPlanIds.map(id => {
+          <div role="table" aria-label="续费统计明细"
+            className="grid w-full grid-cols-[repeat(6,minmax(min-content,max-content))] justify-between text-sm">
+            <div role="row" className="col-span-full grid grid-cols-subgrid items-center whitespace-nowrap text-xs text-slate-500">
+              <div role="columnheader" className="py-2 text-left">续费套餐</div>
+              {periods.map(p => <div role="columnheader" key={p.id} className="py-2 text-center">{p.label}</div>)}
+              <div role="columnheader" className="py-2 text-right">累计收入</div>
+            </div>
+            {renewalPlanIds.map(id => {
               const plan = data.renewalPlans[id];
-              return <tr key={id} className="border-t border-slate-100">
-                <th scope="row" className="w-px whitespace-nowrap py-2 pr-1 font-medium text-slate-700 sm:w-auto sm:pr-3">{id.slice(0, -1)} 天</th>
-                {periods.map(p => <td key={p.id} className={p.id === "today"
-                  ? "w-px px-0.5 py-2 text-center font-semibold tabular-nums text-slate-900 sm:w-auto sm:px-2 sm:text-right"
-                  : "px-0.5 py-2 text-center font-semibold tabular-nums text-slate-900 sm:px-2 sm:text-right"}>
+              return <div role="row" key={id} className="col-span-full grid grid-cols-subgrid items-center border-t border-slate-100">
+                <div role="rowheader" className="whitespace-nowrap py-2 font-medium text-slate-700">{id.slice(0, -1)} 天</div>
+                {periods.map(p => <div role="cell" key={p.id}
+                  className="min-w-0 py-2 text-center font-semibold tabular-nums text-slate-900 [overflow-wrap:anywhere]">
                   {number.format(plan.accounts[p.id])}
-                </td>)}
-                <td className="break-words py-2 pl-1 text-right font-semibold tabular-nums text-violet-700 [overflow-wrap:anywhere] sm:pl-3">{money(plan.revenue)}</td>
-              </tr>;
-            })}</tbody>
-          </table>
+                </div>)}
+                <div role="cell" className="min-w-0 py-2 text-right font-semibold tabular-nums text-violet-700 [overflow-wrap:anywhere]">{money(plan.revenue)}</div>
+              </div>;
+            })}
+          </div>
         </div>
       </section>
       <section className="grid gap-4 lg:grid-cols-2">

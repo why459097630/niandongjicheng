@@ -44,18 +44,16 @@ test("后台按套餐统计账号、期间和收入，刷新失败后可恢复",
     const table = section.getByRole("table");
     await expect(table.getByRole("columnheader")).toHaveCount(6);
     await expect(table.getByRole("columnheader").first()).toHaveCSS("font-size", "12px");
-    if (width < 640) {
-      const gap = await table.getByRole("columnheader").evaluateAll(headers => {
-        const textBounds = (element: Element) => {
-          const range = document.createRange();
-          range.selectNodeContents(element);
-          return range.getBoundingClientRect();
-        };
-        return textBounds(headers[1]).left - textBounds(headers[0]).right;
+    const gaps = await table.getByRole("columnheader").evaluateAll(headers => {
+      const bounds = headers.map(element => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return range.getBoundingClientRect();
       });
-      expect(gap).toBeGreaterThanOrEqual(0);
-      expect(gap).toBeLessThanOrEqual(16);
-    }
+      return bounds.slice(1).map((box, index) => box.left - bounds[index].right);
+    });
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThanOrEqual(12);
     await expect(row("30 天").getByRole("cell").first()).toHaveCSS("font-size", "14px");
     await expect.poll(() => table.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     await expect.poll(() => section.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
