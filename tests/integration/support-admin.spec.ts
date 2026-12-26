@@ -243,3 +243,34 @@ test("搜索原始来源时保留服务端返回的会话", async ({ page, conte
   await expect(page.getByRole("button", { name: /Source search question/ })).toBeVisible();
   await expect(page.getByText("/latest-page", { exact: true })).toBeVisible();
 });
+
+test("窄屏客服会话优先显示消息并支持展开详情和回复", async ({ page, context, request }) => {
+  await page.setViewportSize({ width: 390, height: 740 });
+  const boot = await (await request.post("/api/chat/bootstrap", { data: { guestSessionId: "layout-guest" } })).json();
+  const auth = { conversationId: boot.conversation.id, guestSessionId: boot.conversation.guestSessionId, accessToken: boot.conversation.accessToken };
+  await request.post("/api/chat/messages", { data: { ...auth, body: "Layout question" } });
+  await signIn(context, "admin");
+  await page.goto("/admin");
+  await page.getByRole("button", { name: "客服聊天" }).click();
+  await page.getByTestId("support-conversation").first().click();
+  const thread = page.getByRole("region", { name: "会话内容" });
+  const messages = thread.getByTestId("support-message-scroll");
+  await expect(thread.getByText("Layout question")).toBeVisible();
+  const panelBox = await thread.boundingBox();
+  const messageBox = await messages.boundingBox();
+  expect(panelBox!.height).toBeGreaterThan(700);
+  expect(messageBox!.height).toBeGreaterThan(400);
+  const details = thread.locator("details");
+  await expect(details).not.toHaveAttribute("open", "");
+  await details.locator("summary").click();
+  await expect(details.getByText(/创建时间/)).toBeVisible();
+  await details.locator("summary").click();
+  const reply = thread.getByRole("textbox", { name: "客服回复" });
+  const initialHeight = (await reply.boundingBox())!.height;
+  await reply.fill("First line\nSecond line\nThird line");
+  await expect.poll(async () => (await reply.boundingBox())!.height).toBeGreaterThan(initialHeight);
+  await thread.getByRole("button", { name: "Send customer support reply" }).click();
+  await expect(thread.getByText("First line", { exact: false })).toBeVisible();
+  await thread.getByRole("button", { name: "返回会话列表" }).click();
+  await expect(page.getByRole("region", { name: "会话列表" })).toBeVisible();
+});

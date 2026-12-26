@@ -91,6 +91,8 @@ function compareMessagePosition(left: ChatMessage, right: ChatMessage) {
 
 export default function AdminChatPanel() {
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const replyInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const threadPanelRef = useRef<HTMLElement | null>(null);
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const listRequestRef = useRef<AbortController | null>(null);
   const loadConversationsRef = useRef<((keepSelection?: boolean, force?: boolean) => Promise<void>) | null>(null);
@@ -408,6 +410,45 @@ export default function AdminChatPanel() {
   }, [autoReplyDelay, autoReplyEnabled, autoReplyText]);
 
   useEffect(() => {
+    if (!compactLayout || !mobileThreadOpen) return;
+    const panel = threadPanelRef.current;
+    const viewport = window.visualViewport;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const fitViewport = () => {
+      if (!panel || !viewport) return;
+      panel.style.top = `${viewport.offsetTop}px`;
+      panel.style.bottom = "auto";
+      panel.style.height = `${viewport.height}px`;
+    };
+    fitViewport();
+    viewport?.addEventListener("resize", fitViewport);
+    viewport?.addEventListener("scroll", fitViewport);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      viewport?.removeEventListener("resize", fitViewport);
+      viewport?.removeEventListener("scroll", fitViewport);
+      if (panel) {
+        panel.style.removeProperty("top");
+        panel.style.removeProperty("bottom");
+        panel.style.removeProperty("height");
+      }
+    };
+  }, [compactLayout, mobileThreadOpen]);
+
+  useEffect(() => {
+    const input = replyInputRef.current;
+    if (!input) return;
+    const resize = () => {
+      input.style.height = "auto";
+      input.style.height = `${input.scrollHeight + 2}px`;
+    };
+    resize();
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, [reply, selectedConversationId, mobileThreadOpen]);
+
+  useEffect(() => {
     const media = window.matchMedia("(max-width: 1023px)");
     const update = () => setCompactLayout(media.matches);
     update();
@@ -663,7 +704,7 @@ export default function AdminChatPanel() {
       </div>
     </details>
 
-    <div className="grid h-[min(72dvh,760px)] min-h-[min(240px,90dvh)] gap-3 lg:grid-cols-[320px_minmax(0,1fr)]">
+    <div className="grid h-[min(72dvh,760px)] min-h-[min(240px,90dvh)] gap-3 lg:h-[max(360px,calc(100dvh-12rem))] lg:max-h-[960px] lg:grid-cols-[320px_minmax(0,1fr)]">
       <section aria-label="会话列表" className={`${mobileThreadOpen ? "hidden lg:flex" : "flex"} min-h-0 flex-col rounded-[24px] border border-slate-200/80 bg-white/90 p-4 shadow-sm`}>
         <h3 className="text-lg font-bold tracking-[-0.03em] text-slate-950">会话列表</h3>
         <p className="mt-1 text-xs text-slate-500">未读会话优先显示</p>
@@ -723,36 +764,40 @@ export default function AdminChatPanel() {
         </nav>}
       </section>
 
-      <section aria-label="会话内容" className={`${mobileThreadOpen ? "flex" : "hidden lg:flex"} min-h-0 min-w-0 flex-col overflow-hidden rounded-[24px] border border-slate-200/80 bg-white/90 shadow-sm`}>
-        <header className="shrink-0 border-b border-slate-200 px-4 py-4 md:px-6 [@media(max-height:500px)]:py-2">
-          <button type="button" onClick={() => setMobileThreadOpen(false)}
-            className={`mb-3 gap-2 lg:hidden ${chatSecondaryButton}`}>
-            <ArrowLeft className="h-4 w-4" aria-hidden />返回会话列表
-          </button>
-          {selectedConversation ? <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="break-words text-lg font-bold tracking-[-0.03em] text-slate-950">
-                  {selectedConversation.userEmail || selectedConversation.userName || "Guest visitor"}
-                </h3>
-                <span className={"rounded-full border px-3 py-1 text-xs font-medium " +
-                  (selectedConversation.status === "open" ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-slate-200 bg-slate-100 text-slate-600")}>
-                  {selectedConversation.status === "open" ? "进行中" : "已关闭"}
-                </span>
-              </div>
-              <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500">
+      <section ref={threadPanelRef} aria-label="会话内容" className={`${mobileThreadOpen ? "flex" : "hidden lg:flex"} fixed inset-0 z-40 min-h-0 min-w-0 flex-col overflow-hidden bg-white pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] lg:static lg:rounded-[24px] lg:border lg:border-slate-200/80 lg:bg-white/90 lg:pt-0 lg:pb-0 lg:shadow-sm`}>
+        <header className="flex shrink-0 flex-col gap-1 border-b border-slate-200 px-4 py-2.5 md:px-6 lg:flex-row lg:items-start lg:gap-3 lg:py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 lg:order-2 lg:ml-auto">
+            <button type="button" onClick={() => setMobileThreadOpen(false)}
+              className={`gap-2 lg:hidden ${chatSecondaryButton}`}>
+              <ArrowLeft className="h-4 w-4" aria-hidden />返回会话列表
+            </button>
+            {selectedConversation && <button type="button" onClick={handleToggleStatus} disabled={statusChanging}
+              className={`ml-auto ${chatSecondaryButton}`}>
+              {selectedConversation.status === "open" ? "关闭会话" : "重新打开"}
+            </button>}
+          </div>
+          {selectedConversation ? <div className="min-w-0 lg:order-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="min-w-0 break-words text-base font-bold tracking-[-0.03em] text-slate-950">
+                {selectedConversation.userEmail || selectedConversation.userName || "Guest visitor"}
+              </h3>
+              <span className={"rounded-full border px-2.5 py-0.5 text-xs font-medium " +
+                (selectedConversation.status === "open" ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-slate-200 bg-slate-100 text-slate-600")}>
+                {selectedConversation.status === "open" ? "进行中" : "已关闭"}
+              </span>
+            </div>
+            <details className="mt-1 text-xs text-slate-500">
+              <summary className="cursor-pointer font-medium text-slate-600">会话详情</summary>
+              <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
                 <span>来源：{selectedConversation.sourcePath || "未知"}</span>
                 <span>创建时间：{formatTime(selectedConversation.createdAt)}</span>
                 <span>最后活跃：{formatTime(selectedConversation.lastMessageAt)}</span>
               </div>
-            </div>
-            <button type="button" onClick={handleToggleStatus} disabled={statusChanging} className={chatSecondaryButton}>
-              {selectedConversation.status === "open" ? "关闭会话" : "重新打开"}
-            </button>
+            </details>
           </div> : <h3 className="text-lg font-bold text-slate-950">选择一个会话</h3>}
         </header>
-        <div ref={messagesContainerRef} onScroll={e => { shouldStickToBottomRef.current = isNearBottom(e.currentTarget); }}
-          className="min-h-0 flex-1 overflow-y-auto bg-slate-50 px-4 py-5 md:px-6">
+        <div ref={messagesContainerRef} data-testid="support-message-scroll" onScroll={e => { shouldStickToBottomRef.current = isNearBottom(e.currentTarget); }}
+          className="min-h-0 flex-1 overscroll-contain overflow-y-auto bg-slate-50 px-4 py-3 md:px-6">
           {!selectedConversationId ? <p className="text-sm text-slate-500">请先选择会话。</p> :
             !messagesInitialized && loadingMessages ? <p role="status" className="text-sm text-slate-500">正在加载消息…</p> :
             messages.length === 0 ? <p className="text-sm text-slate-500">该会话暂无消息。</p> :
@@ -768,19 +813,20 @@ export default function AdminChatPanel() {
             </div>}
           {messageError && <div role="alert" className="mt-3 rounded-2xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{messageError}</div>}
         </div>
-        <div className="shrink-0 border-t border-slate-200 bg-white px-4 py-3 md:px-6 [@media(max-height:500px)]:py-2">
-          <textarea value={reply} onChange={e => {
-            if (selectedConversationId) setReplyDrafts(current => ({ ...current, [selectedConversationId]: e.target.value.slice(0, MAX_ADMIN_REPLY_LENGTH) }));
-          }} placeholder={selectedConversation?.status === "closed" ? "该会话已关闭..." : "写回复内容..."}
-            rows={3} maxLength={MAX_ADMIN_REPLY_LENGTH} aria-label="客服回复"
-            onKeyDown={e => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); void handleReply(); } }}
-            disabled={!selectedConversationId || selectedConversation?.status === "closed"} className={`${chatInput} resize-none [@media(max-height:500px)]:h-10`} />
-          <div className="mt-2 flex items-center justify-between gap-2">
-            <span className="text-xs text-slate-500">Ctrl / ⌘ + Enter 发送</span>
+        <div className="shrink-0 border-t border-slate-200 bg-white px-4 py-2.5 md:px-6">
+          <div className="flex items-end gap-2">
+            <textarea ref={replyInputRef} value={reply} onChange={e => {
+              if (selectedConversationId) setReplyDrafts(current => ({ ...current, [selectedConversationId]: e.target.value.slice(0, MAX_ADMIN_REPLY_LENGTH) }));
+            }} placeholder={selectedConversation?.status === "closed" ? "该会话已关闭..." : "写回复内容..."}
+              rows={1} maxLength={MAX_ADMIN_REPLY_LENGTH} aria-label="客服回复"
+              onKeyDown={e => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); void handleReply(); } }}
+              disabled={!selectedConversationId || selectedConversation?.status === "closed"}
+              className={`${chatInput} min-h-11 max-h-32 min-w-0 flex-1 resize-none overflow-y-auto py-2.5 leading-5`} />
             <button type="button" onClick={handleReply} aria-label="Send customer support reply"
               disabled={!selectedConversationId || !reply.trim() || sending || selectedConversation?.status === "closed"}
-              className={`gap-2 ${chatPrimaryButton}`}><Send className="h-4 w-4" aria-hidden />{sending ? "发送中" : "发送"}</button>
+              className={`shrink-0 gap-2 ${chatPrimaryButton}`}><Send className="h-4 w-4" aria-hidden />{sending ? "发送中" : "发送"}</button>
           </div>
+          <span className="mt-1 hidden text-xs text-slate-500 sm:block">Ctrl / ⌘ + Enter 发送</span>
         </div>
       </section>
     </div>
