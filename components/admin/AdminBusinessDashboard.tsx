@@ -136,15 +136,19 @@ export default function AdminBusinessDashboard({ view, onOpenMerchants }: {
         <div className="mt-3 min-w-0">
           <table className="w-full text-left text-sm">
             <thead className="whitespace-nowrap text-xs text-slate-500"><tr>
-              <th scope="col" className="py-2 pr-1 sm:pr-3">续费套餐</th>
-              {periods.map(p => <th scope="col" key={p.id} className="py-2 text-right sm:px-2">{p.label}</th>)}
+              <th scope="col" className="w-px whitespace-nowrap py-2 pr-1 sm:w-auto sm:pr-3">续费套餐</th>
+              {periods.map(p => <th scope="col" key={p.id} className={p.id === "today"
+                ? "w-px whitespace-nowrap px-0.5 py-2 text-center sm:w-auto sm:px-2 sm:text-right"
+                : "px-0.5 py-2 text-center sm:px-2 sm:text-right"}>{p.label}</th>)}
               <th scope="col" className="py-2 pl-1 text-right sm:pl-3">累计收入</th>
             </tr></thead>
             <tbody>{renewalPlanIds.map(id => {
               const plan = data.renewalPlans[id];
               return <tr key={id} className="border-t border-slate-100">
-                <th scope="row" className="whitespace-nowrap py-2 pr-1 font-medium text-slate-700 sm:pr-3">{id.slice(0, -1)} 天</th>
-                {periods.map(p => <td key={p.id} className="py-2 text-right font-semibold tabular-nums text-slate-900 sm:px-2">
+                <th scope="row" className="w-px whitespace-nowrap py-2 pr-1 font-medium text-slate-700 sm:w-auto sm:pr-3">{id.slice(0, -1)} 天</th>
+                {periods.map(p => <td key={p.id} className={p.id === "today"
+                  ? "w-px px-0.5 py-2 text-center font-semibold tabular-nums text-slate-900 sm:w-auto sm:px-2 sm:text-right"
+                  : "px-0.5 py-2 text-center font-semibold tabular-nums text-slate-900 sm:px-2 sm:text-right"}>
                   {number.format(plan.accounts[p.id])}
                 </td>)}
                 <td className="break-words py-2 pl-1 text-right font-semibold tabular-nums text-violet-700 [overflow-wrap:anywhere] sm:pl-3">{money(plan.revenue)}</td>
