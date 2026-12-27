@@ -1,9 +1,6 @@
 import { appCloud, cloudRpc } from "@/lib/build/appCloud";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getOrderById } from "@/lib/stripe/orders";
-import { processStripeOrderById } from "@/lib/stripe/compensation";
-import { getPayPalOrder } from "@/lib/paypal/client";
-import { completePayPalOrder } from "@/lib/paypal/completeOrder";
+import { recoverRenewalCheckouts, recoverUnpaidRenewalHolds } from "@/lib/payments/renewalPaymentRecovery";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,36 +27,9 @@ async function reconcileGeneration() {
 }
 
 async function reconcileHolds() {
-  const cloud = appCloud();
-  const { data, error } = await cloud.from("ndjc_renewal_holds")
-    .select("order_id").order("created_at").limit(20);
-  if (error) throw new Error(error.message);
-  let failures = 0;
-  for (const hold of data || []) {
-    try {
-      const order = await getOrderById(hold.order_id);
-      if (!order) throw new Error("Renewal order missing.");
-      if (order.status === "processed" || order.status === "canceled" || order.status === "refunded") {
-        const { error: removeError } = await cloud.from("ndjc_renewal_holds").delete().eq("order_id", hold.order_id);
-        if (removeError) throw new Error(removeError.message);
-      } else if (order.status === "paid" || order.status === "processing") {
-        await processStripeOrderById(order.id, "auto_retry");
-      } else if (order.status === "checkout_created" && order.stripe_session_id) {
-        const payment = await getPayPalOrder(order.stripe_session_id);
-        if (payment.status === "APPROVED" || payment.status === "COMPLETED") {
-          await completePayPalOrder(order.stripe_session_id, "renew_cloud",
-            payment.status === "COMPLETED" ? payment : undefined);
-        } else if (payment.status === "VOIDED") {
-          const { error: removeError } = await cloud.from("ndjc_renewal_holds").delete().eq("order_id", hold.order_id);
-          if (removeError) throw new Error(removeError.message);
-        }
-      }
-    } catch (error) {
-      failures++;
-      console.error("Cloud renewal reconciliation failed", hold.order_id, error);
-    }
-  }
-  return failures;
+  await recoverRenewalCheckouts();
+  await recoverUnpaidRenewalHolds();
+  return 0;
 }
 
 async function cleanStore(storeId: string) {

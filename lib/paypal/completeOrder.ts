@@ -3,7 +3,7 @@ import {
   getOrderBySessionId, markOrderPaidBySession, syncOrderCheckoutSnapshot, recordPayPalCaptureAttempt,
 } from "@/lib/stripe/orders";
 import { processStripeOrderById } from "@/lib/stripe/compensation";
-import { capturePayPalOrder, getPayPalOrder, readPayPalCaptureSnapshot, type PayPalCaptureResponse } from "@/lib/paypal/client";
+import { capturePayPalOrder, getPayPalOrder, getPayPalCapture, readPayPalPaidAt, readPayPalCaptureSnapshot, type PayPalCaptureResponse } from "@/lib/paypal/client";
 import {
   getPayPalPriceMarker,
 } from "@/lib/paypal/pricing";
@@ -56,6 +56,14 @@ export async function completePayPalOrder(paypalOrderId: string, expectedKind?: 
   const snapshot = readPayPalCaptureSnapshot({
     capturedOrder: captured, expectedCurrency: price.currency, expectedAmountCents: price.amountCents,
   });
+  if (order.order_kind === "renew_cloud") {
+    const capture = await getPayPalCapture(snapshot.paypalCaptureId);
+    if (capture.status !== "COMPLETED" || capture.amount?.currency_code?.toUpperCase() !== price.currency.toUpperCase() ||
+        Math.round(Number(capture.amount?.value) * 100) !== price.amountCents) {
+      throw new Error("PayPal capture evidence mismatch.");
+    }
+    snapshot.paidAt = readPayPalPaidAt(capture);
+  }
   await syncOrderCheckoutSnapshot({
     orderId: order.id, stripeSessionId: paypalOrderId,
     stripePaymentIntentId: snapshot.paypalCaptureId, amountSubtotal: snapshot.amountSubtotal,

@@ -3,7 +3,7 @@ import { processStripeOrderById, runAutoCompensation } from "@/lib/stripe/compen
 import { markOrderPaidBySession } from "@/lib/stripe/orders";
 import { getPayPalOrder } from "@/lib/paypal/client";
 import { completePayPalOrder } from "@/lib/paypal/completeOrder";
-import { recoverUnpaidRenewalHolds } from "@/lib/payments/renewalPaymentRecovery";
+import { recoverUnpaidRenewalHolds, recoverRenewalCheckouts } from "@/lib/payments/renewalPaymentRecovery";
 import { recoverPaymentReversals } from "@/lib/payments/paymentReversal";
 import { reconcileRefund } from "@/lib/payments/refundService";
 
@@ -12,7 +12,9 @@ export async function recoverPayments() {
   let unpaidHolds = 0;
   try { reversals = await recoverPaymentReversals(); }
   catch (error) { console.error("Payment reversal recovery deferred", error); }
-  try { unpaidHolds = await recoverUnpaidRenewalHolds(); }
+  try { unpaidHolds = await recoverRenewalCheckouts(); }
+  catch (error) { console.error("Renewal checkout recovery deferred", error); }
+  try { unpaidHolds += await recoverUnpaidRenewalHolds(); }
   catch (error) { console.error("Unpaid renewal recovery deferred", error); }
   const db = createAdminClient();
   const cutoff = new Date(Date.now() - 30 * 60 * 1000).toISOString();
@@ -34,6 +36,7 @@ export async function recoverPayments() {
   const { data: captures, error: captureError } = await db.from("web_stripe_orders")
     .select("id,stripe_session_id,next_capture_check_at").eq("status", "checkout_created")
     .not("capture_attempted_at", "is", null).not("stripe_session_id", "is", null)
+    .neq("order_kind", "renew_cloud")
     .lte("next_capture_check_at", now).order("next_capture_check_at").limit(3);
   if (captureError) throw new Error(captureError.message);
   for (const order of captures || []) {

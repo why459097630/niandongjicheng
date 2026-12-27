@@ -8,6 +8,7 @@ import { processStripeOrderById } from "@/lib/stripe/compensation";
 import {
   type PayPalWebhookEvent,
   verifyPayPalWebhook,
+  getPayPalCapture, readPayPalPaidAt,
 } from "@/lib/paypal/client";
 import {
   getPayPalPriceMarker,
@@ -118,12 +119,22 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (order.order_kind === "renew_cloud" && order.status === "canceled" && order.unpaid_closed_at) {
-      await recordLateRenewalCapture(order.id, paypalCaptureId);
-      return NextResponse.json({ ok: true });
+    const nowIso = new Date().toISOString();
+    let paidAt = nowIso;
+    if (order.order_kind === "renew_cloud") {
+      const capture = await getPayPalCapture(paypalCaptureId);
+      const amount = Math.round(Number(capture.amount?.value) * 100);
+      if (capture.status !== "COMPLETED" || amount !== expectedAmountCents ||
+          capture.amount?.currency_code?.toUpperCase() !== expectedCurrency.toUpperCase()) {
+        throw new Error("PayPal capture evidence mismatch.");
+      }
+      paidAt = readPayPalPaidAt(capture);
     }
 
-    const nowIso = new Date().toISOString();
+    if (order.order_kind === "renew_cloud" && order.unpaid_closed_at) {
+      await recordLateRenewalCapture(order.id, paypalCaptureId, paidAt);
+      return NextResponse.json({ ok: true });
+    }
 
     await syncOrderCheckoutSnapshot({
       orderId: order.id,
@@ -137,14 +148,14 @@ export async function POST(request: NextRequest) {
         renewId: order.renew_id,
       }),
       checkoutCompletedAt: nowIso,
-      paidAt: nowIso,
+      paidAt,
     });
 
     const paidOrder = await markOrderPaidBySession({
       stripeSessionId: paypalOrderId,
       stripePaymentIntentId: paypalCaptureId,
       stripeEventId: String(event.id || "").trim() || null,
-      paidAt: nowIso,
+      paidAt,
     });
 
     await processStripeOrderById(paidOrder.id, "initial");

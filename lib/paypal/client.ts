@@ -34,6 +34,8 @@ export type PayPalCaptureResponse = {
       captures?: Array<{
         id?: string;
         status?: string;
+        create_time?: string;
+        update_time?: string;
         amount?: {
           currency_code?: string;
           value?: string;
@@ -49,6 +51,8 @@ export type PayPalWebhookEvent = {
   resource?: {
     id?: string;
     status?: string;
+    create_time?: string;
+    update_time?: string;
     amount?: {
       currency_code?: string;
       value?: string;
@@ -189,6 +193,27 @@ export async function capturePayPalOrder(
   }
 
   return data as PayPalCaptureResponse;
+}
+
+// PayPal timestamps are used only after a verified webhook or authenticated API response.
+export function readPayPalPaidAt(capture: { create_time?: string; update_time?: string }, now = Date.now()): string {
+  const raw = capture.update_time || capture.create_time;
+  const time = raw ? Date.parse(raw) : NaN;
+  if (!Number.isFinite(time) || time <= 0 || time > now + 5 * 60000) {
+    throw new Error("PayPal payment time is missing or invalid.");
+  }
+  return new Date(Math.min(time, now)).toISOString();
+}
+
+export async function getPayPalCapture(captureId: string) {
+  const token = await getPayPalAccessToken();
+  const response = await fetch(`${getPayPalBaseUrl()}/v2/payments/captures/${encodeURIComponent(captureId)}`, {
+    headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: AbortSignal.timeout(15000),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || data?.id !== captureId) throw new Error("Unable to check PayPal capture.");
+  return data as { id: string; status?: string; create_time?: string; update_time?: string;
+    amount?: { currency_code?: string; value?: string } };
 }
 
 export function readPayPalCaptureSnapshot(input: {
