@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { assertAdminAccess } from "@/lib/chat/assertAdminAccess";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { appCloud } from "@/lib/build/appCloud";
-import { categoryQueries, orderCategories, type OrderFilter, type AdminPaymentOrder } from "@/lib/payments/adminOrders";
+import { categoryQueries, visiblePaymentOrders, orderCategories, type OrderFilter, type AdminPaymentOrder } from "@/lib/payments/adminOrders";
 
 export const runtime = "nodejs";
 const pageSize = 20;
@@ -40,7 +40,7 @@ export async function GET(request: NextRequest) {
         (search && !/^[a-zA-Z0-9_-]{1,100}$/.test(search))) throw new RangeError();
     const db = createAdminClient();
     let list = db.from("web_stripe_orders").select(fields, { count: "exact" }).or(categoryQueries[filter])
-      .or("paid_at.not.is.null,status.eq.payment_reversed").order("admin_priority").order("paid_at", { ascending: false })
+      .or(visiblePaymentOrders).order("admin_priority").order("paid_at", { ascending: false })
       .order("id", { ascending: false }).range((page - 1) * pageSize, page * pageSize - 1);
     if (source === "unknown") list = list.is("checkout_source", null);
     else if (source !== "all") list = list.eq("checkout_source", source);
@@ -55,7 +55,7 @@ export async function GET(request: NextRequest) {
     }
     const [result, ...counts] = await Promise.all([
       list, ...orderCategories.map(category => db.from("web_stripe_orders")
-        .select("id", { count: "exact", head: true }).or(categoryQueries[category]).or("paid_at.not.is.null,status.eq.payment_reversed")),
+        .select("id", { count: "exact", head: true }).or(categoryQueries[category]).or(visiblePaymentOrders)),
     ]);
     if (result.error || counts.some(item => item.error)) throw new Error("订单查询失败。");
     const items = (result.data || []) as unknown as AdminPaymentOrder[];

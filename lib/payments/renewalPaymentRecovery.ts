@@ -44,7 +44,7 @@ async function inspectCheckout(order: StripeOrderRecord) {
   if (!order.store_id || !order.stripe_session_id || !order.price_id?.startsWith("paypal:") ||
       order.status !== "checkout_created" || order.paid_at) return false;
   const age = Date.now() - Date.parse(order.capture_attempted_at || order.created_at);
-  if (age < 30 * minute) return false;
+  if (age < (order.capture_attempted_at ? 5 : 30) * minute) return false;
   let provider;
   try { provider = await getPayPalOrder(order.stripe_session_id); }
   catch (error) {
@@ -53,7 +53,12 @@ async function inspectCheckout(order: StripeOrderRecord) {
   }
   const captures = (provider.purchase_units || []).flatMap(unit => unit.payments?.captures || []);
   if (provider.status === "COMPLETED" && captures.some(c => c.status === "COMPLETED")) {
-    await completePayPalOrder(order.stripe_session_id, "renew_cloud", provider);
+    try {
+      await completePayPalOrder(order.stripe_session_id, "renew_cloud", provider);
+    } catch (error) {
+      if (age >= 24 * 60 * minute) return closeCheckout(order, true);
+      throw error;
+    }
     return false;
   }
   if (unpaidCheckoutCanClose(provider, Boolean(order.capture_attempted_at))) return closeCheckout(order, false);
@@ -66,7 +71,8 @@ export async function recoverRenewalCheckouts() {
   const now = iso(Date.now());
   const cutoff = iso(Date.now() - 30 * minute);
   const { data: rows, error } = await db.from("web_stripe_orders").select("*")
-    .eq("order_kind", "renew_cloud").eq("status", "checkout_created").lt("created_at", cutoff)
+    .eq("order_kind", "renew_cloud").eq("status", "checkout_created")
+    .or(`created_at.lt.${cutoff},capture_attempted_at.not.is.null`)
     .or(`next_capture_check_at.is.null,next_capture_check_at.lte.${now}`)
     .order("next_capture_check_at", { ascending: true, nullsFirst: true }).order("created_at").limit(3);
   if (error) throw new Error(error.message);

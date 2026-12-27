@@ -98,7 +98,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
-    if (order.status === "processed") {
+    if (order.status === "processed" || (order.order_kind === "renew_cloud" &&
+        ["refund_pending", "refunded", "payment_reversed"].includes(order.status))) {
+      // A replayed capture must never re-open a refunded or reversed renewal.
       return NextResponse.json({ ok: true });
     }
 

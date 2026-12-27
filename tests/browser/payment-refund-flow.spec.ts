@@ -21,7 +21,7 @@ test.beforeEach(() => {
   });
   row = { id, order_kind: "renew_cloud", user_id: "22222222-2222-4222-8222-222222222222",
     store_id: "store_000001", run_id: null, renew_id: "30d", price_id: "paypal:renew_cloud:30d",
-    stripe_payment_intent_id: "CAPTURE1", stripe_refund_id: null, status: "manual_review_required",
+    stripe_session_id: "ORDER1", stripe_payment_intent_id: "CAPTURE1", stripe_refund_id: null, status: "manual_review_required",
     paid_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z",
     amount_total: 4900, currency: "usd", renewal_applied_at: null, build_started_at: null,
     refund_started_at: null, provider_refund_id: null };
@@ -32,6 +32,10 @@ test.beforeEach(() => {
     const json = (body: unknown, status = 200) => Response.json(body, { status });
     if (url.hostname.includes("paypal.com")) {
       if (url.pathname.includes("oauth2/token")) return json({ access_token: "token" });
+      if (url.pathname === "/v2/checkout/orders/ORDER1") return json({ id: "ORDER1", status: "COMPLETED",
+        purchase_units: [{ reference_id: id, custom_id: id, payments: { captures: [{ id: "CAPTURE1", status: "COMPLETED" }] } }] });
+      if (url.pathname === "/v2/payments/captures/CAPTURE1") return json({ id: "CAPTURE1", status: "COMPLETED",
+        amount: { value: "49.00", currency_code: "USD" } });
       requests.push(method + " " + url.pathname);
       if (method === "POST") {
         const headers = new Headers(init?.headers);
@@ -55,6 +59,7 @@ test.beforeEach(() => {
         return cloudBlocked ? json({ message: "blocked" }, 400) : json(null);
       }
     }
+    if (url.hostname === "web.test" && url.pathname.endsWith("/rpc/ndjc_claim_renew_refund_submit")) return json(true);
     if (url.hostname === "web.test" && url.pathname.includes("user_operation_logs")) return json(null, 201);
     if (url.hostname === "web.test" && url.pathname.includes("web_stripe_orders")) {
       if (method === "PATCH") {

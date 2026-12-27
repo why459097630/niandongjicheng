@@ -2,8 +2,9 @@ export const orderCategories = ["unfulfilled", "processing", "renewed", "refund_
 export type OrderCategory = typeof orderCategories[number];
 export type OrderFilter = OrderCategory | "all";
 
+export const visiblePaymentOrders = "paid_at.not.is.null,status.eq.payment_reversed,and(order_kind.eq.renew_cloud,status.eq.manual_review_required,unpaid_closed_at.not.is.null)";
 export const categoryQueries: Record<OrderFilter, string> = {
-  all: "paid_at.not.is.null,status.eq.payment_reversed",
+  all: visiblePaymentOrders,
   unfulfilled: "status.eq.manual_review_required,and(status.eq.failed,or(compensation_status.is.null,compensation_status.not.in.(pending_retry,retrying)))",
   processing: "status.in.(paid,processing),and(status.eq.failed,compensation_status.in.(pending_retry,retrying))",
   renewed: "status.eq.processed",

@@ -11,7 +11,7 @@ await db.exec(`
  insert into public.web_stripe_orders values
  ('11111111-1111-4111-8111-111111111111','renew_cloud','refund_pending',null,null,now(),null);
 `);
-await db.exec(await readFile(new URL("../../supabase/migrations/20261227130000_renewal_refund_submission_lease.sql", import.meta.url), "utf8"));
+await db.exec(await readFile(new URL("../../supabase/migrations/20261227094724_renewal_refund_submission_lease.sql", import.meta.url), "utf8"));
 const id = "11111111-1111-4111-8111-111111111111";
 const claim = async confirmed => (await db.query("select public.ndjc_claim_renew_refund_submit($1,$2) as ok",[id,confirmed])).rows[0].ok;
 test("自动提交获得租约，重复请求不能并发提交", async () => {

@@ -94,6 +94,45 @@ function filterRows(rows, params) {
 }
 function rpc(cloud, name, args) {
   const nowIso = now();
+  if (name === "ndjc_reserve_renew_checkout_v2") {
+    const orders = table(false, "web_stripe_orders");
+    const matches = orders.filter(o => o.order_kind === "renew_cloud" && o.store_id === args.p_store_id);
+    if (matches.some(o => o.paid_at && ["paid","processing","failed","manual_review_required","refund_pending"].includes(o.status)))
+      return { decision: "busy" };
+    const existing = matches.find(o => ["created","checkout_created"].includes(o.status));
+    if (existing) {
+      if (existing.user_id !== args.p_user_id || existing.renew_id !== args.p_renew_id ||
+          existing.checkout_source !== args.p_source || existing.amount_total !== args.p_amount)
+        return { decision: "busy" };
+      return { decision: existing.status === "created" ? "create" : "reuse", order: existing };
+    }
+    const order = { id: randomUUID(), order_kind: "renew_cloud", user_id: args.p_user_id,
+      store_id: args.p_store_id, renew_id: args.p_renew_id, status: "created",
+      amount_subtotal: args.p_amount, amount_total: args.p_amount, currency: args.p_currency,
+      price_id: args.p_price_id, checkout_source: args.p_source, merchant_name: args.p_merchant_name,
+      payload_ciphertext: args.p_ciphertext, payload_iv: args.p_iv, payload_tag: args.p_tag,
+      created_at: nowIso, updated_at: nowIso };
+    orders.push(order); return { decision: "create", order };
+  }
+  if (name === "ndjc_claim_renew_capture") {
+    const orders = table(false, "web_stripe_orders");
+    const order = orders.find(o => o.id === args.p_order_id && o.store_id === args.p_store_id && o.status === "checkout_created");
+    if (!order || orders.some(o => o.id !== order.id && o.order_kind === "renew_cloud" && o.store_id === args.p_store_id &&
+        (["paid","processing","refund_pending"].includes(o.status) ||
+        (["failed","manual_review_required"].includes(o.status) && o.paid_at) ||
+        (o.status === "checkout_created" && o.capture_attempted_at)))) return false;
+    order.capture_attempted_at ||= nowIso;
+    order.next_capture_check_at = new Date(Date.now()+300000).toISOString(); return true;
+  }
+  if (name === "ndjc_claim_renew_refund_submit") {
+    const order = table(false,"web_stripe_orders").find(o => o.id === args.p_order_id);
+    if (!order || order.status !== "refund_pending" || order.provider_refund_id || order.stripe_refund_id ||
+        Date.parse(order.refund_submit_lease_until || "") > Date.now() ||
+        (!args.p_confirmed && (order.provider_refund_status === "review_required" ||
+          Date.parse(order.refund_started_at || "") <= Date.now()-21600000))) return false;
+    order.refund_submit_lease_until = new Date(Date.now()+90000).toISOString();
+    order.refund_last_attempt_at = nowIso; return true;
+  }
   if (name === "ndjc_reserve_renew_checkout") {
     const orders = table(false, "web_stripe_orders");
     if (orders.some(o => o.order_kind === "renew_cloud" && o.user_id === args.p_user_id &&
@@ -197,8 +236,15 @@ function rpc(cloud, name, args) {
     rpc(true,"ndjc_complete_renewal_refund",args);
     return "reversed";
   }
-  if (name === "ndjc_record_renewal_payment" || name === "ndjc_prepare_renewal_refund" ||
-      name === "ndjc_finish_renewal_refund") return true;
+  if (name === "ndjc_record_renewal_payment") {
+    if (!table(true,"cloud_renewal_applications").some(r => r.order_id === args.p_order_id)) {
+      rpc(true,"ndjc_begin_cloud_renewal",args);
+      const hold = table(true,"ndjc_renewal_holds").find(h => h.order_id === args.p_order_id);
+      if (hold) hold.paid_at ||= args.p_paid_at;
+    }
+    return null;
+  }
+  if (name === "ndjc_prepare_renewal_refund" || name === "ndjc_finish_renewal_refund") return true;
   if (name === "ndjc_lock_renewal_refund") {
     const key = args.p_order_id;
     const receipt = table(true, "cloud_renewal_applications").find(r => r.order_id === key);
@@ -381,7 +427,11 @@ async function handler(req, res, cloud) {
     if (providerPath === "/v1/notifications/verify-webhook-signature")
       return json(res,200,{ verification_status: input.transmission_sig === "fixture-valid" ? "SUCCESS" : "FAILURE" });
     if (providerPath === "/v2/checkout/orders" && req.method === "POST") {
+      const key = req.headers["paypal-request-id"];
+      state.paypalRequests ||= {};
+      if (key && state.paypalRequests[key]) return json(res,200,state.paypal[state.paypalRequests[key]]);
       const id = "PAYPAL-" + (Object.keys(state.paypal).length + 1);
+      if (key) state.paypalRequests[key] = id;
       const order = { id, status: "CREATED", purchase_units: input.purchase_units,
         links: [{ rel: "approve", href: "https://paypal.example.test/approve?token=" + id }] };
       state.paypal[id] = order;
@@ -395,9 +445,18 @@ async function handler(req, res, cloud) {
         if (order.status !== "APPROVED") return fail(res,"Approval required",409);
         order.status = "COMPLETED";
         const unit = order.purchase_units[0];
-        unit.payments = { captures: [{ id: "CAPTURE-" + order.id, status: "COMPLETED", amount: { ...unit.amount } }] };
+        unit.payments = { captures: [{ id: "CAPTURE-" + order.id, status: "COMPLETED", amount: { ...unit.amount },
+          create_time: now(), update_time: now() }] };
       }
       return json(res,200,order);
+    }
+    const captureMatch = providerPath.match(/^\/v2\/payments\/captures\/([^/]+)$/);
+    if (captureMatch && req.method === "GET") {
+      for (const order of Object.values(state.paypal)) {
+        const capture = order.purchase_units?.flatMap(u => u.payments?.captures || []).find(c => c.id === captureMatch[1]);
+        if (capture) return json(res,200,{ create_time: now(), update_time: now(), ...capture });
+      }
+      return fail(res,"Capture not found",404);
     }
     const refundMatch = providerPath.match(/^\/v2\/payments\/captures\/([^/]+)\/refund$/);
     if (refundMatch && req.method === "POST") {

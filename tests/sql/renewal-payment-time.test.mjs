@@ -15,7 +15,7 @@ await db.exec(`
  end $$;
  insert into public.stores values ('a'),('b');
 `);
-await db.exec(await readFile(new URL("../../supabase/app-cloud-migrations/20261227120000_renewal_payment_time.sql", import.meta.url), "utf8"));
+await db.exec(await readFile(new URL("../../supabase/app-cloud-migrations/20261227094307_renewal_payment_time.sql", import.meta.url), "utf8"));
 test("回调先到也保存实际支付时间，重复调用不改变时间", async () => {
  await db.exec("select public.ndjc_record_renewal_payment('o','a','2026-12-01T00:00:00Z'); select public.ndjc_record_renewal_payment('o','a','2026-12-02T00:00:00Z')");
  const r = (await db.query("select paid_at from public.ndjc_renewal_holds where order_id='o'")).rows[0];

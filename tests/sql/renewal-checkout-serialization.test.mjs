@@ -14,7 +14,7 @@ await db.exec(`
     paid_at timestamptz, canceled_at timestamptz, created_at timestamptz default now()
   );
 `);
-await db.exec(await readFile(new URL("../../supabase/migrations/20261227110000_renewal_checkout_serialization.sql", import.meta.url), "utf8"));
+await db.exec(await readFile(new URL("../../supabase/migrations/20261227093823_renewal_checkout_serialization.sql", import.meta.url), "utf8"));
 const reserve = async (plan = "30d", source = "web", store = "s1") => {
   const r = await db.query("select public.ndjc_reserve_renew_checkout_v2($1,$2,$3,4900,'usd',$4,'c','i','t',$5,'Shop') as result",
     ["11111111-1111-4111-8111-111111111111", store, plan, "paypal:renew_cloud:" + plan, source]);

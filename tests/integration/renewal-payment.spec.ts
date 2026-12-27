@@ -8,6 +8,13 @@ function store() {
   return { store_id: storeId, service_status: "active", is_write_allowed: true,
     service_end_at: end, delete_at: new Date(Date.now() + 24 * 86400000).toISOString() };
 }
+function paidPaypal(systemId: string, amount = "49.00") {
+  return { "PAYPAL-1": { id: "PAYPAL-1", status: "COMPLETED", purchase_units: [{
+    reference_id: systemId, custom_id: systemId, amount: { currency_code: "USD", value: amount },
+    payments: { captures: [{ id: "CAPTURE-PAYPAL-1", status: "COMPLETED",
+      create_time: new Date().toISOString(), amount: { currency_code: "USD", value: amount } }] },
+  }] } };
+}
 async function setup(request: any) {
   await seed(request, { tables: { builds: [{ id: "build-1", user_id: ids.alice, store_id: storeId,
     run_id: "run-1", app_name: "Alice Shop", status: "success", plan: "free" }] }, cloud: { stores: [store()] } });
@@ -53,8 +60,12 @@ test("续费拒绝未登录、越权、无效期限和重复订单", async ({ co
   await context.clearCookies();
   await signIn(context, "alice");
   expect((await context.request.post("/api/paypal/create-renew-order", { data: { ...data, renewId: "1d" } })).status()).toBe(400);
-  expect((await context.request.post("/api/paypal/create-renew-order", { data })).status()).toBe(200);
-  expect((await context.request.post("/api/paypal/create-renew-order", { data })).status()).toBe(409);
+  const first = await context.request.post("/api/paypal/create-renew-order", { data });
+  expect(first.status()).toBe(200);
+  const second = await context.request.post("/api/paypal/create-renew-order", { data });
+  expect(second.status()).toBe(200);
+  expect((await second.json()).paypalOrderId).toBe((await first.json()).paypalOrderId);
+  expect((await context.request.post("/api/paypal/create-renew-order", { data: { ...data, renewId: "90d" } })).status()).toBe(409);
 });
 
 test("支付金额异常与服务失败不会发放权益，签名无效的回调被拒绝", async ({ context, request }) => {
@@ -79,10 +90,10 @@ test("支付金额异常与服务失败不会发放权益，签名无效的回�
 test("管理员退款与已发放权益保护", async ({ context, request }) => {
   await setup(request);
   const s = await state(request);
-  const paypal = { "PAYPAL-1": { id: "PAYPAL-1", status: "COMPLETED", purchase_units: [{ amount: { currency_code: "USD", value: "49.00" } }] } };
+  const paypal = paidPaypal(orderId);
   const order = { id: orderId, user_id: ids.alice, order_kind: "renew_cloud", store_id: storeId, renew_id: "30d",
     status: "manual_review_required", compensation_status: "manual_review_required", paid_at: new Date().toISOString(),
-    amount_total: 4900, currency: "usd", price_id: "paypal:renew_cloud:30d", stripe_payment_intent_id: "CAPTURE-PAYPAL-1",
+    amount_total: 4900, currency: "usd", price_id: "paypal:renew_cloud:30d", stripe_session_id: "PAYPAL-1", stripe_payment_intent_id: "CAPTURE-PAYPAL-1",
     updated_at: new Date().toISOString() };
   await seed(request, { paypal, tables: { ...s.tables, web_stripe_orders: [order] } });
   const data = { orderId, action: "start", reason: "Unable to fulfill" };
@@ -111,6 +122,12 @@ test("有效支付回调重放只发放一次，金额不匹配拒绝处理", as
   expect((await request.post("/api/paypal/webhook", { data: event, headers })).status()).toBe(500);
   expect((await state(request)).cloud.stores[0].service_end_at).toBe(end);
   event.resource.amount.value = "139.00";
+  const snapshot = await state(request);
+  const provider = snapshot.paypal[paypalOrderId];
+  provider.status = "COMPLETED";
+  provider.purchase_units[0].payments = { captures: [{ id: event.resource.id, status: "COMPLETED",
+    create_time: new Date().toISOString(), amount: { ...event.resource.amount } }] };
+  await seed(request, { paypal: snapshot.paypal });
   expect((await request.post("/api/paypal/webhook", { data: event, headers })).status()).toBe(200);
   const first = await state(request);
   expect(first.tables.web_stripe_orders[0].status).toBe("processed");
@@ -178,13 +195,12 @@ test("付款重试遇到退款或已发放标记时不领取订单", async ({ co
 test("支付后台在退款响应丢失后核对并完成退款", async ({ page, context, request }) => {
   await setup(request);
   const s = await state(request);
-  const paypal = { "PAYPAL-1": { id: "PAYPAL-1", status: "COMPLETED",
-    purchase_units: [{ amount: { currency_code: "USD", value: "49.00" } }] } };
+  const paypal = paidPaypal(orderId);
   const now = new Date().toISOString();
   const order = { id: orderId, user_id: ids.alice, order_kind: "renew_cloud", store_id: storeId, renew_id: "30d",
     status: "manual_review_required", compensation_status: "manual_review_required", paid_at: now,
     amount_total: 4900, currency: "usd", price_id: "paypal:renew_cloud:30d",
-    stripe_payment_intent_id: "CAPTURE-PAYPAL-1", created_at: now, updated_at: now };
+    stripe_session_id: "PAYPAL-1", stripe_payment_intent_id: "CAPTURE-PAYPAL-1", created_at: now, updated_at: now };
   await seed(request, { paypal, tables: { ...s.tables, web_stripe_orders: [order] } });
   await signIn(context, "admin");
   await page.goto("/admin");
@@ -195,9 +211,15 @@ test("支付后台在退款响应丢失后核对并完成退款", async ({ page,
   await page.getByRole("button", { name: "确认退款" }).click();
   await expect(page.getByRole("dialog").getByRole("alert").filter({ hasText: "退款结果待核对" })).toBeVisible();
   await page.getByRole("dialog").getByRole("button", { name: "取消" }).click();
-  await expect(page.getByRole("button", { name: "核对退款结果" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "核对 PayPal 退款" })).toBeVisible();
   expect((await state(request)).tables.web_stripe_orders[0].status).toBe("refund_pending");
-  await page.getByRole("button", { name: "核对退款结果" }).click();
+  await page.getByRole("button", { name: "核对 PayPal 退款" }).click();
+  await page.getByRole("checkbox", { name: /我已在 PayPal 确认/ }).check();
+  const snapshot = await state(request);
+  snapshot.tables.web_stripe_orders[0].refund_submit_lease_until = new Date(Date.now()-300000).toISOString();
+  snapshot.tables.web_stripe_orders[0].refund_last_attempt_at = new Date(Date.now()-300000).toISOString();
+  await seed(request, { tables: snapshot.tables });
+  await page.getByRole("button", { name: "确认核对" }).click();
   await expect(page.getByRole("status").filter({ hasText: "退款已完成" })).toBeVisible();
   await page.getByRole("button", { name: "已退款", exact: true }).click();
   await expect(page.getByText("云端续费", { exact: true })).toBeVisible();
@@ -212,7 +234,8 @@ test("并发创建续费只保留一笔，付款按订单保存的报价核对",
   await signIn(context, "alice");
   const results = await Promise.all(Array.from({ length: 4 }, () =>
     context.request.post("/api/paypal/create-renew-order", { data: { storeId, renewId: "30d" } })));
-  expect(results.map(r => r.status()).sort()).toEqual([200, 409, 409, 409]);
+  expect(results.every(r => [200, 409].includes(r.status()))).toBe(true);
+  expect(results.some(r => r.status() === 200)).toBe(true);
   const s = await state(request);
   expect(s.tables.web_stripe_orders).toHaveLength(1);
   const order = s.tables.web_stripe_orders[0];
@@ -239,7 +262,7 @@ test("扣款响应丢失后恢复任务核对并只发放一次", async ({ conte
   provider.status = "COMPLETED";
   provider.purchase_units[0].payments = { captures: [{ id: "CAPTURE-" + paypalOrderId,
     status: "COMPLETED", amount: { currency_code: "USD", value: "49.00" } }] };
-  order.capture_attempted_at = order.next_capture_check_at = new Date(Date.now() - 60000).toISOString();
+  order.capture_attempted_at = order.next_capture_check_at = new Date(Date.now() - 6 * 60000).toISOString();
   await seed(request, { tables: s.tables, paypal: s.paypal });
   const recover = () => request.get("/api/stripe/compensate", { headers: { Authorization: "Bearer fixture-cron-secret" } });
   expect((await recover()).status()).toBe(200);
@@ -429,7 +452,7 @@ test("扣款结果未知保留占用，确认终止后云端释放失败可再�
   s.paypal["PAYPAL-1"].status = "VOIDED";
   s.cloud.ndjc_renewal_holds[0].next_check_at = old();
   await seed(request, { paypal: s.paypal, cloud: s.cloud });
-  await fault(request, "POST /rest/v1/rpc/ndjc_close_unpaid_renewal");
+  await fault(request, "POST /rest/v1/rpc/ndjc_close_unpaid_renewal", 3);
   expect((await recover(request)).status()).toBe(200);
   s = await state(request);
   expect(s.tables.web_stripe_orders[0].status).toBe("canceled");
@@ -443,6 +466,12 @@ test("扣款结果未知保留占用，确认终止后云端释放失败可再�
 test("关闭后收到有效付款转人工核对，不自动发放", async ({ context, request }) => {
   await seedHold(request, false);
   await recover(request);
+  const snapshot = await state(request);
+  snapshot.paypal["PAYPAL-1"] = { ...snapshot.paypal["PAYPAL-1"], ...paidPaypal(orderId)["PAYPAL-1"],
+    purchase_units: [{ amount: { currency_code: "USD", value: "49.00" },
+      payments: { captures: [{ id: "CAPTURE-PAYPAL-1", status: "COMPLETED",
+        create_time: new Date().toISOString(), amount: { currency_code: "USD", value: "49.00" } }] } }] };
+  await seed(request, { paypal: snapshot.paypal });
   const event = { id: "LATE-1", event_type: "PAYMENT.CAPTURE.COMPLETED", resource: {
     id: "CAPTURE-PAYPAL-1", amount: { currency_code: "USD", value: "49.00" },
     supplementary_data: { related_ids: { order_id: "PAYPAL-1" } } } };
@@ -549,4 +578,75 @@ test("撤销同步失败的订单轮转，后续订单仍能处理", async ({ re
   expect((await recover(request)).status()).toBe(200);
   current = await state(request);
   expect(current.tables.web_stripe_orders.find((o: any) => o.id === "reversed-3").reversal_cloud_state).toBe("blocked");
+});
+
+test("PayPal 资源不存在时停止自动退款，修复核验后由管理员恢复", async ({ context, request }) => {
+  await setup(request);
+  const s = await state(request);
+  const order = { id: orderId, user_id: ids.alice, order_kind: "renew_cloud", store_id: storeId, renew_id: "30d",
+    status: "manual_review_required", paid_at: new Date().toISOString(), amount_total: 4900, currency: "usd",
+    price_id: "paypal:renew_cloud:30d", stripe_session_id: "PAYPAL-1", stripe_payment_intent_id: "CAPTURE-PAYPAL-1",
+    updated_at: new Date().toISOString() };
+  await seed(request, { tables: { ...s.tables, web_stripe_orders: [order] } });
+  await signIn(context, "admin");
+  const start = await context.request.post("/api/admin/orders/refund", { data: { orderId, action: "start", reason: "Duplicate" } });
+  expect(start.status()).toBe(409);
+  let current = await state(request);
+  expect(current.tables.web_stripe_orders[0]).toMatchObject({ status: "refund_pending", provider_refund_status: "review_required" });
+  const count = current.calls.filter((c: { path: string }) => c.path.includes("/__paypal/v2/checkout/orders/")).length;
+  await recover(request);
+  current = await state(request);
+  expect(current.calls.filter((c: { path: string }) => c.path.includes("/__paypal/v2/checkout/orders/"))).toHaveLength(count);
+  await seed(request, { paypal: paidPaypal(orderId) });
+  const resolved = await context.request.post("/api/admin/orders/refund", {
+    data: { orderId, action: "resolve", confirmedNoRefund: true },
+  });
+  expect(await resolved.json()).toMatchObject({ ok: true, status: "refunded" });
+  expect((await state(request)).cloud.stores[0].service_end_at).toBe(end);
+});
+
+test("退款完成后重放付款通知不会重开订单", async ({ request }) => {
+  await setup(request);
+  const s = await state(request);
+  await seed(request, { tables: { ...s.tables, web_stripe_orders: [{
+    id: orderId, user_id: ids.alice, order_kind: "renew_cloud", store_id: storeId, renew_id: "30d",
+    status: "refunded", price_id: "paypal:renew_cloud:30d", stripe_session_id: "PAYPAL-1",
+    stripe_payment_intent_id: "CAPTURE-PAYPAL-1", amount_total: 4900, currency: "usd",
+  }] } });
+  const event = { event_type: "PAYMENT.CAPTURE.COMPLETED", resource: {
+    id: "CAPTURE-PAYPAL-1", supplementary_data: { related_ids: { order_id: "PAYPAL-1" } },
+    amount: { currency_code: "USD", value: "49.00" },
+  } };
+  expect((await request.post("/api/paypal/webhook", { data: event,
+    headers: { "paypal-transmission-sig": "fixture-valid" } })).status()).toBe(200);
+  const current = await state(request);
+  expect(current.tables.web_stripe_orders[0].status).toBe("refunded");
+  expect(current.cloud.stores[0].service_end_at).toBe(end);
+});
+
+test("长期未知支付释放占用，迟到付款只进入人工核对", async ({ context, request }) => {
+  await seedHold(request, true);
+  const initial = await state(request);
+  const past = new Date(Date.now() - 25 * 3600000).toISOString();
+  Object.assign(initial.tables.web_stripe_orders[0], { created_at: past, capture_attempted_at: past });
+  await seed(request, { tables: initial.tables });
+  await recover(request);
+  let current = await state(request);
+  expect(current.tables.web_stripe_orders[0]).toMatchObject({ status: "manual_review_required" });
+  expect(current.cloud.ndjc_renewal_holds).toHaveLength(0);
+  expect(current.cloud.ndjc_renewal_refund_guards).toHaveLength(1);
+  await signIn(context, "admin");
+  const review = await (await context.request.get("/api/admin/orders?status=unfulfilled")).json();
+  expect(review.items).toHaveLength(1);
+  expect(review.items[0].paid_at).toBeFalsy();
+  current.paypal["PAYPAL-1"] = { ...current.paypal["PAYPAL-1"], ...paidPaypal(orderId)["PAYPAL-1"] };
+  await seed(request, { paypal: current.paypal });
+  const event = { event_type: "PAYMENT.CAPTURE.COMPLETED", resource: { id: "CAPTURE-PAYPAL-1",
+    amount: { currency_code: "USD", value: "49.00" }, supplementary_data: { related_ids: { order_id: "PAYPAL-1" } } } };
+  expect((await request.post("/api/paypal/webhook", { data: event,
+    headers: { "paypal-transmission-sig": "fixture-valid" } })).status()).toBe(200);
+  current = await state(request);
+  expect(current.tables.web_stripe_orders[0]).toMatchObject({ status: "manual_review_required",
+    stripe_payment_intent_id: "CAPTURE-PAYPAL-1" });
+  expect(current.cloud.stores[0].service_end_at).toBe(end);
 });
