@@ -34,8 +34,9 @@ function statusText(order: AdminPaymentOrder) {
   return labels[getOrderCategory(order)];
 }
 
-type Confirmation = "renew" | "refund" | "finalize" | "retry";
-type OrderAction = (id: string, action: "retry" | "start" | "reconcile", reason?: string) => Promise<boolean>;
+type Confirmation = "renew" | "refund" | "finalize" | "retry" | "resolve";
+type Resolution = { refundId?: string; confirmedNoRefund?: boolean };
+type OrderAction = (id: string, action: "retry" | "start" | "reconcile" | "resolve", reason?: string, resolution?: Resolution) => Promise<boolean>;
 
 function OrderConfirmation({ order, action, busy, actionError, onAction, onClose }: {
   order: AdminPaymentOrder; action: Confirmation; busy: boolean; actionError: string;
@@ -45,6 +46,8 @@ function OrderConfirmation({ order, action, busy, actionError, onAction, onClose
   const submitting = useRef(false);
   const titleId = useId();
   const [reason, setReason] = useState("");
+  const [refundId, setRefundId] = useState("");
+  const [confirmedNoRefund, setConfirmedNoRefund] = useState(false);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     const element = dialog.current;
@@ -52,15 +55,20 @@ function OrderConfirmation({ order, action, busy, actionError, onAction, onClose
     return () => { if (element?.open) element.close(); };
   }, []);
   const eligibility = getAdminOrderActions(order);
-  const allowed = action === "renew" ? eligibility.canRenew : action === "refund" ? eligibility.canRefund : eligibility.otherRetry === action;
-  const title = action === "refund" ? "确认申请退款" : action === "renew" ? "确认手动续期" :
+  const allowed = action === "resolve" ? order.status === "refund_pending" && order.order_kind === "renew_cloud" &&
+    getPaymentProvider(order) === "paypal" && !order.provider_refund_id && !order.stripe_refund_id :
+    action === "renew" ? eligibility.canRenew : action === "refund" ? eligibility.canRefund : eligibility.otherRetry === action;
+  const resolutionReady = Boolean(refundId.trim()) !== confirmedNoRefund;
+  const title = action === "resolve" ? "核对 PayPal 退款" : action === "refund" ? "确认申请退款" : action === "renew" ? "确认手动续期" :
     action === "finalize" ? "确认补写完成状态" : "确认重试处理";
   async function submit() {
-    if (submitting.current || busy || !allowed || (action === "refund" && !reason.trim())) return;
+    if (submitting.current || busy || !allowed || (action === "refund" && !reason.trim()) ||
+        (action === "resolve" && !resolutionReady)) return;
     submitting.current = true;
     setFailed(false);
     try {
-      if (await onAction(order.id, action === "refund" ? "start" : "retry", reason.trim() || undefined)) onClose();
+      if (await onAction(order.id, action === "resolve" ? "resolve" : action === "refund" ? "start" : "retry",
+          reason.trim() || undefined, action === "resolve" ? { refundId: refundId.trim(), confirmedNoRefund } : undefined)) onClose();
       else setFailed(true);
     } finally { submitting.current = false; }
   }
@@ -71,10 +79,21 @@ function OrderConfirmation({ order, action, busy, actionError, onAction, onClose
     <p className="mt-2 text-sm text-slate-600">{order.merchant_name || order.store_id || "商户"} · {money(order)}</p>
     <p className="mt-1 break-all text-xs text-slate-500">系统订单 ID {order.id}</p>
     <p className="mt-4 text-sm text-slate-700">
-      {action === "refund" ? (order.renewal_applied_at ? "将申请全额退款，并按该订单核对撤销续期权益。退款提交后无法撤销。" : "将申请全额退款，并停止该订单的续期处理。退款提交后无法撤销。") :
+      {action === "resolve" ? "请先在 PayPal 核对原交易及退款。已有退款请填写退款编号。确认没有退款后，系统会重新核验交易并提交原退款申请。" :
+        action === "refund" ? (order.renewal_applied_at ? "将申请全额退款，并按该订单核对撤销续期权益。退款提交后无法撤销。" : "将申请全额退款，并停止该订单的续期处理。退款提交后无法撤销。") :
         action === "renew" ? `将为原订单补发 ${order.renew_id || ""} 云端权益。不会再次扣款，起止日期由云端按当前有效期计算。` :
           action === "finalize" ? "权益已发放，将核对并补写订单完成状态。" : "将重新处理原订单，不会再次扣款。"}
     </p>
+    {action === "resolve" && <div className="mt-4 space-y-3 text-sm text-slate-700">
+      <label className="block">已有退款编号
+        <input className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2" value={refundId}
+          maxLength={64} disabled={confirmedNoRefund} onChange={e => setRefundId(e.target.value)} />
+      </label>
+      <label className="flex items-start gap-2"><input type="checkbox" checked={confirmedNoRefund}
+        disabled={Boolean(refundId.trim())} onChange={e => setConfirmedNoRefund(e.target.checked)} />
+        我已在 PayPal 确认该交易没有已完成或处理中退款，继续申请全额退款。
+      </label>
+    </div>}
     {action === "refund" && <label className="mt-4 block text-sm text-slate-700">退款原因
       <input className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2" value={reason}
         maxLength={500} required onChange={e => setReason(e.target.value)} />
@@ -83,9 +102,9 @@ function OrderConfirmation({ order, action, busy, actionError, onAction, onClose
     {failed && <p role="alert" className="mt-3 text-sm text-red-700">{actionError || "操作失败，请刷新核对订单状态。"}</p>}
     <div className="mt-5 flex justify-end gap-2">
       <button type="button" className={button} autoFocus disabled={busy} onClick={onClose}>取消</button>
-      <button type="button" className={action === "refund" ? "rounded-full bg-red-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" : primary}
-        disabled={busy || !allowed || (action === "refund" && !reason.trim())} onClick={() => void submit()}>
-        {action === "refund" ? "确认退款" : action === "renew" ? "确认续期" : "确认处理"}
+      <button type="button" className={action === "refund" || action === "resolve" ? "rounded-full bg-red-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" : primary}
+        disabled={busy || !allowed || (action === "refund" && !reason.trim()) || (action === "resolve" && !resolutionReady)} onClick={() => void submit()}>
+        {action === "resolve" ? "确认核对" : action === "refund" ? "确认退款" : action === "renew" ? "确认续期" : "确认处理"}
       </button>
     </div>
   </dialog>;
@@ -109,7 +128,7 @@ function OrderCard({ order, busy, actionError, onAction }: {
   const provider = getPaymentProvider(order);
   const { canRenew, canRefund, otherRetry } = getAdminOrderActions(order);
   const refundNeedsReview = category === "refund_pending" &&
-    (order.provider_refund_status === "amount_mismatch" ||
+    (order.provider_refund_status === "review_required" || order.provider_refund_status === "amount_mismatch" ||
       getRefundOutcome(order.provider_refund_status || "") === "failed" ||
       (!order.provider_refund_id && !order.stripe_refund_id && !canReplayRefund(order.refund_started_at)));
   return <article className="rounded-[24px] border border-slate-200/80 bg-white/85 p-4 md:p-5">
@@ -142,7 +161,11 @@ function OrderCard({ order, busy, actionError, onAction }: {
         disabled={busy || !canRefund} onClick={event => openConfirmation("refund", event.currentTarget)}>申请退款</button>
       {otherRetry && <button type="button" className={primary} disabled={busy} onClick={event => openConfirmation(otherRetry, event.currentTarget)}>
         {otherRetry === "finalize" ? "补写完成状态" : "重试处理"}</button>}
-      {category === "refund_pending" && (order.provider_refund_id || order.stripe_refund_id || !refundNeedsReview) && <button className={button} disabled={busy} onClick={() => void onAction(order.id, "reconcile")}>
+      {category === "refund_pending" && order.order_kind === "renew_cloud" && provider === "paypal" &&
+        !order.provider_refund_id && !order.stripe_refund_id && <button className={button} disabled={busy}
+          onClick={event => openConfirmation("resolve", event.currentTarget)}>核对 PayPal 退款</button>}
+      {category === "refund_pending" && (order.provider_refund_id || order.stripe_refund_id ||
+        (!refundNeedsReview && !(order.order_kind === "renew_cloud" && provider === "paypal"))) && <button className={button} disabled={busy} onClick={() => void onAction(order.id, "reconcile")}>
         {order.provider_refund_id || order.stripe_refund_id ? "查询退款状态" : "核对退款结果"}
       </button>}
       {refundNeedsReview && <p role="alert" className="text-sm font-medium text-amber-800">
@@ -204,12 +227,12 @@ export default function AdminOrdersPanel() {
     return () => controller.abort();
   }, [filter, page, search, source, from, to, refresh]);
 
-  async function action(id: string, kind: "retry" | "start" | "reconcile", reason?: string) {
+  async function action(id: string, kind: "retry" | "start" | "reconcile" | "resolve", reason?: string, resolution?: Resolution) {
     setBusy(id); setMessage(""); setError("");
     try {
       const response = await fetch(kind === "retry" ? "/api/admin/orders/retry" : "/api/admin/orders/refund", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ orderId: id, action: kind, reason }),
+        body: JSON.stringify({ orderId: id, action: kind, reason, ...resolution }),
       });
       const body = await response.json();
       if (!response.ok || !body.ok || body.status === "skipped") {

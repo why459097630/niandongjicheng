@@ -79,7 +79,7 @@ export async function recoverPayments() {
   const { data: refunds, error: refundError } = await db.from("web_stripe_orders").select("id")
     .eq("status", "refund_pending")
     .or(`provider_refund_id.not.is.null,stripe_refund_id.not.is.null,refund_started_at.gte.${replayCutoff}`)
-    .or("provider_refund_status.is.null,provider_refund_status.not.in.(failed,canceled,cancelled,denied,amount_mismatch)")
+    .or("provider_refund_status.is.null,provider_refund_status.not.in.(failed,canceled,cancelled,denied,amount_mismatch,review_required)")
     .order("updated_at").limit(3);
   if (refundError) throw new Error(refundError.message);
   for (const order of refunds || []) await reconcileRefund(order.id);

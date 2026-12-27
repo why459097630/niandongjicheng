@@ -66,6 +66,10 @@ export type PayPalWebhookEvent = {
   };
 };
 
+export class PayPalRequestError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
 function getRequiredEnv(name: string): string {
   const value = (process.env[name] || "").trim();
 
@@ -98,13 +102,13 @@ export async function getPayPalAccessToken(): Promise<string> {
       "Content-Type": "application/x-www-form-urlencoded",
     },
     body: "grant_type=client_credentials",
-    cache: "no-store",
+    cache: "no-store", signal: AbortSignal.timeout(15000),
   });
 
   const data = await response.json().catch(() => null);
 
   if (!response.ok || !data?.access_token) {
-    throw new Error(data?.error_description || data?.error || "Failed to get PayPal access token.");
+    throw new PayPalRequestError(response.status, "Failed to get PayPal access token.");
   }
 
   return String(data.access_token);
@@ -211,7 +215,7 @@ export async function getPayPalCapture(captureId: string) {
     headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: AbortSignal.timeout(15000),
   });
   const data = await response.json().catch(() => null);
-  if (!response.ok || data?.id !== captureId) throw new Error("Unable to check PayPal capture.");
+  if (!response.ok || data?.id !== captureId) throw new PayPalRequestError(response.status, "Unable to check PayPal capture.");
   return data as { id: string; status?: string; create_time?: string; update_time?: string;
     amount?: { currency_code?: string; value?: string } };
 }
@@ -298,9 +302,9 @@ export async function verifyPayPalWebhook(input: {
 export async function getPayPalOrder(paypalOrderId: string): Promise<PayPalCaptureResponse> {
   const token = await getPayPalAccessToken();
   const response = await fetch(`${getPayPalBaseUrl()}/v2/checkout/orders/${encodeURIComponent(paypalOrderId)}`, {
-    headers: { Authorization: `Bearer ${token}` }, cache: "no-store",
+    headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: AbortSignal.timeout(15000),
   });
   const data = await response.json().catch(() => null);
-  if (!response.ok || data?.id !== paypalOrderId) throw new Error("Unable to check PayPal order.");
+  if (!response.ok || data?.id !== paypalOrderId) throw new PayPalRequestError(response.status, "Unable to check PayPal order.");
   return data as PayPalCaptureResponse;
 }

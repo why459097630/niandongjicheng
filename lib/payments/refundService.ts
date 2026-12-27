@@ -3,7 +3,7 @@ import { getOrderById, type StripeOrderRecord } from "@/lib/stripe/orders";
 import { getBuildRecordByRunId, insertOperationLog } from "@/lib/build/storage";
 import { appCloud, cloudRpc } from "@/lib/build/appCloud";
 import { canReplayRefund, canStartRefund, getPaymentProvider, getRefundOutcome, matchesFullRefund } from "@/lib/payments/orderSafety";
-import { readProviderRefund, submitProviderRefund } from "@/lib/payments/refundProvider";
+import { readProviderRefund, submitProviderRefund, RefundReviewRequired, verifyPayPalRenewalCapture, readVerifiedPayPalRefund } from "@/lib/payments/refundProvider";
 
 type RefundResult = { ok: boolean; status: "refunded" | "refund_pending" | "skipped"; error?: string };
 const skipped = (error: string): RefundResult => ({ ok: false, status: "skipped", error });
@@ -66,7 +66,7 @@ export async function startRefund(orderId: string, reason: string): Promise<Refu
   return reconcileRefund(orderId);
 }
 
-export async function reconcileRefund(orderId: string): Promise<RefundResult> {
+export async function reconcileRefund(orderId: string, options?: { confirmedNoRefund?: boolean }): Promise<RefundResult> {
   const order = await getOrderById(orderId);
   if (!order) return skipped("订单不存在。");
   if (order.status === "refunded") return { ok: true, status: "refunded" };
@@ -75,8 +75,9 @@ export async function reconcileRefund(orderId: string): Promise<RefundResult> {
   const paymentId = order.stripe_payment_intent_id;
   const refundId = order.provider_refund_id || order.stripe_refund_id;
   if (!provider || !paymentId) return skipped("无法识别支付平台，请人工核对。");
-  if (!refundId && !canReplayRefund(order.refund_started_at)) {
-    return skipped("缺少退款编号或已超过安全重试时间，请在支付平台人工核对。");
+  const confirmed = options?.confirmedNoRefund === true && provider === "paypal" && order.order_kind === "renew_cloud";
+  if (!refundId && (order.provider_refund_status === "review_required" || !canReplayRefund(order.refund_started_at)) && !confirmed) {
+    return skipped("请先在支付平台核对退款，再由管理员确认处理。");
   }
   const db = createAdminClient();
   let stage = "prepare_cloud_refund";
@@ -87,7 +88,23 @@ export async function reconcileRefund(orderId: string): Promise<RefundResult> {
       stage = "check_fulfillment";
       if (await fulfillmentExists(order)) return skipped("订单权益已发放或任务已开始，请人工核对。");
     }
-    // A stable provider idempotency key makes a lost response safe to replay.
+    if (!refundId && provider === "paypal" && order.order_kind === "renew_cloud") {
+      stage = "verify_provider_capture";
+      if (!order.stripe_session_id || !order.amount_total || !order.currency) {
+        throw new RefundReviewRequired("PayPal payment evidence is missing.");
+      }
+      const capture = await verifyPayPalRenewalCapture({
+        sessionId: order.stripe_session_id, orderId: order.id, captureId: paymentId,
+        amountCents: order.amount_total, currency: order.currency,
+      });
+      if (capture.status !== "COMPLETED") throw new RefundReviewRequired("PayPal capture is not refundable automatically.");
+      const { data: claimed, error: claimError } = await db.rpc("ndjc_claim_renew_refund_submit", {
+        p_order_id: order.id, p_confirmed: confirmed,
+      });
+      if (claimError) throw new Error(claimError.message);
+      if (!claimed) return skipped("退款正在核对，请稍后刷新。");
+    }
+    // Replays always use the original provider idempotency key.
     stage = refundId ? "read_provider_refund" : "submit_provider_refund";
     const snapshot = refundId
       ? await readProviderRefund(provider, refundId)
@@ -146,9 +163,48 @@ export async function reconcileRefund(orderId: string): Promise<RefundResult> {
     const causeCode = typeof rawCode === "string" && /^[a-z0-9_]{1,80}$/i.test(rawCode) ? rawCode : undefined;
     console.error("NDJC refund reconciliation failed", { orderId: order.id, provider, stage, message, causeCode });
     // The provider may have accepted the request even if its response was lost.
-    await db.from("web_stripe_orders").update({
-      compensation_note: "退款结果待核对，请查询支付平台状态。",
+    const needsReview = error instanceof RefundReviewRequired && order.order_kind === "renew_cloud";
+    let failureUpdate = db.from("web_stripe_orders").update({
+      compensation_note: needsReview
+        ? "支付平台资源或交易信息需核对，请先在 PayPal 确认退款状态。"
+        : "退款结果待核对，请查询支付平台状态。",
+      ...(needsReview ? { provider_refund_status: "review_required" } : {}),
     }).eq("id", order.id).eq("status", "refund_pending");
+    failureUpdate = refundId ? failureUpdate.eq("provider_refund_id", refundId) : failureUpdate.is("provider_refund_id", null);
+    await failureUpdate;
     return { ok: false, status: "refund_pending", error: "退款结果待核对，请稍后查询状态。" };
+  }
+}
+
+
+// Called only after an authenticated administrator supplies a refund ID or
+// explicitly confirms that no refund exists in the PayPal dashboard.
+export async function resolvePayPalRenewalRefund(orderId: string, refundId: string, confirmedNoRefund: boolean): Promise<RefundResult> {
+  const order = await getOrderById(orderId);
+  if (!order || order.status !== "refund_pending" || order.order_kind !== "renew_cloud" ||
+      getPaymentProvider(order) !== "paypal" || !order.stripe_session_id ||
+      !order.stripe_payment_intent_id || !order.amount_total || !order.currency ||
+      order.provider_refund_id || order.stripe_refund_id) return skipped("订单状态已变化，请刷新。");
+  if (Boolean(refundId) === confirmedNoRefund) return skipped("请选择已有退款编号或确认尚未退款。");
+  try {
+    const capture = await verifyPayPalRenewalCapture({ sessionId: order.stripe_session_id,
+      orderId: order.id, captureId: order.stripe_payment_intent_id,
+      amountCents: order.amount_total, currency: order.currency });
+    if (refundId) {
+      if (!/^[a-z0-9_-]{8,64}$/i.test(refundId)) return skipped("退款编号格式无效。");
+      const refund = await readVerifiedPayPalRefund(refundId, order.stripe_payment_intent_id);
+      if (!matchesFullRefund(order, refund)) return skipped("退款金额或币种不匹配。");
+      const { data, error } = await createAdminClient().from("web_stripe_orders").update({
+        provider_refund_id: refund.id, provider_refund_status: refund.status.toLowerCase(),
+      }).eq("id", order.id).eq("status", "refund_pending").is("provider_refund_id", null)
+        .is("stripe_refund_id", null).select("id").maybeSingle();
+      if (error) throw new Error(error.message);
+      if (!data) return skipped("订单状态已变化，请刷新。");
+      return reconcileRefund(order.id);
+    }
+    if (capture.status !== "COMPLETED") return skipped("交易状态不允许重新申请退款，请核对已有退款。");
+    return reconcileRefund(order.id, { confirmedNoRefund: true });
+  } catch {
+    return skipped("无法核验 PayPal 交易或退款，请核对账户、环境和交易编号。");
   }
 }
