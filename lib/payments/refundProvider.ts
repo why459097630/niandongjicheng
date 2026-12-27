@@ -30,7 +30,13 @@ async function paypalRefundRequest(path: string, requestId?: string): Promise<Re
     signal: AbortSignal.timeout(15000),
   });
   const data = await response.json().catch(() => null);
-  if (!response.ok || !data?.id) throw new Error(data?.name || "PayPal refund request failed.");
+  if (!response.ok || !data?.id) {
+    // Keep provider diagnostics without logging response bodies or credentials.
+    const code = (value: unknown) => typeof value === "string" && /^[a-z0-9_]{1,80}$/i.test(value)
+      ? value : "unknown";
+    throw new Error(`PayPal refund HTTP ${response.status} name=${code(data?.name)} ` +
+      `issue=${code(data?.details?.[0]?.issue)} debug_id=${code(data?.debug_id)}`);
+  }
   return {
     id: String(data.id),
     status: String(data.status || "unknown"),

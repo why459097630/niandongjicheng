@@ -127,3 +127,60 @@ test("退款金额不一致时保留待核对状态", async () => {
   expect(row.provider_refund_status).toBe("amount_mismatch");
   expect(requests.some(x => x.includes("ndjc_complete_renewal_refund"))).toBe(false);
 });
+
+test("PayPal 退款失败记录阶段和错误码，不保存退款成功状态", async () => {
+  const mockFetch = globalThis.fetch;
+  const originalError = console.error;
+  const logs: unknown[][] = [];
+  console.error = (...args: unknown[]) => { logs.push(args); };
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
+    if (url.hostname.includes("paypal.com") && url.pathname.endsWith("/refund")) {
+      return Response.json({
+        name: "UNPROCESSABLE_ENTITY",
+        details: [{ issue: "REFUND_NOT_ALLOWED", description: "Private response body" }],
+        debug_id: "abc123",
+      }, { status: 422 });
+    }
+    return mockFetch(input, init);
+  }) as typeof fetch;
+  try {
+    expect((await startRefund(id, "Duplicate")).ok).toBe(false);
+    expect(row.status).toBe("refund_pending");
+    expect(row.provider_refund_id).toBeNull();
+    expect(logs).toHaveLength(1);
+    expect(logs[0][0]).toBe("NDJC refund reconciliation failed");
+    expect(logs[0][1]).toMatchObject({
+      orderId: id, provider: "paypal", stage: "submit_provider_refund",
+      message: "PayPal refund HTTP 422 name=UNPROCESSABLE_ENTITY issue=REFUND_NOT_ALLOWED debug_id=abc123",
+    });
+    expect(JSON.stringify(logs)).not.toContain("Private response body");
+  } finally {
+    console.error = originalError;
+    globalThis.fetch = mockFetch;
+  }
+});
+
+test("退款异常日志隐藏配置密钥", async () => {
+  const mockFetch = globalThis.fetch;
+  const originalError = console.error;
+  const logs: unknown[][] = [];
+  process.env.PAYPAL_CLIENT_SECRET = "sensitive-test-secret";
+  console.error = (...args: unknown[]) => { logs.push(args); };
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
+    if (url.hostname.includes("paypal.com") && url.pathname.endsWith("/refund")) {
+      throw new Error("connection failed sensitive-test-secret Bearer private-token");
+    }
+    return mockFetch(input, init);
+  }) as typeof fetch;
+  try {
+    expect((await startRefund(id, "Duplicate")).ok).toBe(false);
+    expect(JSON.stringify(logs)).not.toContain("sensitive-test-secret");
+    expect(JSON.stringify(logs)).not.toContain("private-token");
+    expect(JSON.stringify(logs)).toContain("[redacted]");
+  } finally {
+    console.error = originalError;
+    globalThis.fetch = mockFetch;
+  }
+});
