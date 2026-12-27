@@ -1,3 +1,4 @@
+import { createAdminClient } from "@/lib/supabase/admin";
 import {
   getOrderBySessionId, markOrderPaidBySession, syncOrderCheckoutSnapshot, recordPayPalCaptureAttempt,
 } from "@/lib/stripe/orders";
@@ -40,7 +41,17 @@ export async function completePayPalOrder(paypalOrderId: string, expectedKind?: 
     if (providerOrder.status === "COMPLETED") approvedCapture = providerOrder;
     await cloudRpc("ndjc_begin_cloud_renewal", { p_order_id: order.id, p_store_id: order.store_id });
   }
-  if (!approvedCapture) await recordPayPalCaptureAttempt(order.id);
+  if (!approvedCapture) {
+    if (order.order_kind === "renew_cloud") {
+      const { data: claimed, error } = await createAdminClient().rpc("ndjc_claim_renew_capture", {
+        p_order_id: order.id, p_store_id: order.store_id,
+      });
+      if (error) throw new Error(error.message);
+      if (!claimed) throw new RenewalRequestError(409, "Another renewal payment is being checked.");
+    } else {
+      await recordPayPalCaptureAttempt(order.id);
+    }
+  }
   const captured = approvedCapture || await capturePayPalOrder(paypalOrderId, "c-" + order.id);
   const snapshot = readPayPalCaptureSnapshot({
     capturedOrder: captured, expectedCurrency: price.currency, expectedAmountCents: price.amountCents,

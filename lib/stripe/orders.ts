@@ -183,17 +183,18 @@ export async function createRenewOrder(input: {
   priceId: string;
   source: "web" | "pwa";
   merchantName: string | null;
-}): Promise<StripeOrderRecord | null> {
+ }): Promise<{ decision: "create" | "reuse" | "busy"; order?: StripeOrderRecord }> {
   const supabase = getServiceSupabase();
   const encrypted = encryptOrderPayload(input.payload);
-  const { data, error } = await supabase.rpc("ndjc_reserve_renew_checkout", {
+  const { data, error } = await supabase.rpc("ndjc_reserve_renew_checkout_v2", {
     p_user_id: input.userId, p_store_id: input.storeId, p_renew_id: input.renewId,
     p_amount: input.amountCents, p_currency: input.currency.toLowerCase(), p_price_id: input.priceId,
     p_ciphertext: encrypted.ciphertext, p_iv: encrypted.iv, p_tag: encrypted.tag,
     p_source: input.source, p_merchant_name: input.merchantName,
-  }).maybeSingle();
+  });
   if (error) throw new Error(error.message);
-  return data as StripeOrderRecord | null;
+  if (!data || !["create", "reuse", "busy"].includes(data.decision)) throw new Error("Invalid renewal reservation.");
+  return data as { decision: "create" | "reuse" | "busy"; order?: StripeOrderRecord };
 }
 
 export async function attachStripeSessionToOrder(
@@ -220,6 +221,8 @@ export async function attachStripeSessionToOrder(
   }
 
   if (!data) {
+    const existing = await getOrderById(orderId);
+    if (existing?.stripe_session_id === stripeSessionId && existing.status === "checkout_created") return;
     throw new Error("Stripe order is not in a state that can attach a checkout session.");
   }
 }

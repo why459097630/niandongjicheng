@@ -4,6 +4,7 @@ export type PayPalOrderIntent = "CAPTURE";
 
 export type CreatePayPalOrderInput = {
   orderId: string;
+  requestId?: string;
   amountCents: number;
   currency: string;
   description: string;
@@ -25,6 +26,7 @@ export type PayPalOrderCreateResponse = {
 export type PayPalCaptureResponse = {
   id: string;
   status: string;
+  links?: Array<{ href?: string; rel?: string }>;
   purchase_units?: Array<{
     reference_id?: string;
     custom_id?: string;
@@ -115,6 +117,7 @@ export async function createPayPalOrder(
       Authorization: `Bearer ${accessToken}`,
       "Content-Type": "application/json",
       Prefer: "return=representation",
+      ...(input.requestId ? { "PayPal-Request-Id": input.requestId } : {}),
     },
     body: JSON.stringify({
       intent: "CAPTURE" satisfies PayPalOrderIntent,
