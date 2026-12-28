@@ -21,8 +21,12 @@ export async function generateFreeHub(web: SupabaseClient, user: User, input: Bu
   adminName: string; adminPassword: string; iconDataUrl?: string | null;
 }) {
   const email = user.email?.trim().toLowerCase();
-  if (!email || !user.email_confirmed_at || input.adminName.trim().toLowerCase() !== email) {
-    throw new GenerationError(400, "Use your verified sign-in email for the merchant account.");
+  if (!email || !user.email_confirmed_at) {
+    throw new GenerationError(401, "Please sign in with a verified Web account.");
+  }
+  const adminEmail = input.adminName.trim().toLowerCase();
+  if (adminEmail.length < 5 || adminEmail.length > 100 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail)) {
+    throw new GenerationError(400, "Enter a valid merchant admin email.");
   }
   const unlimited = isGenerationAdmin(user);
   let existingStoreIds: string[] = [];
@@ -49,7 +53,7 @@ export async function generateFreeHub(web: SupabaseClient, user: User, input: Bu
     });
     if (!reserved) throw new GenerationError(429, "You can generate up to 3 shops in a rolling 24-hour period.");
     const provision = await provisionStore({
-      module: input.module, plan: "free", adminName: email, adminPassword: input.adminPassword,
+      module: input.module, plan: "free", adminName: adminEmail, adminPassword: input.adminPassword,
     });
     if (!provision.ok) throw new GenerationError(400, provision.error);
     storeId = provision.storeId;

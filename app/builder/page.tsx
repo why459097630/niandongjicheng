@@ -40,6 +40,7 @@ type BuilderDraft = {
   uiPack: string;
   plan: string;
   adminName: string;
+  adminOwnerId?: string;
 };
 
 type IconCropMetrics = {
@@ -283,6 +284,8 @@ export default function BuilderPage() {
   const [iconCropError, setIconCropError] = useState("");
   const [authLoading, setAuthLoading] = useState(true);
   const [isAuthed, setIsAuthed] = useState(false);
+  const [authIdentity, setAuthIdentity] = useState<{ id: string; email: string } | null>(null);
+  const adminEmailOwnerIdRef = useRef<string | null>(null);
   const [isDraftHydrated, setIsDraftHydrated] = useState(false);
   const [validationErrors, setValidationErrors] = useState<ValidationErrors>(EMPTY_VALIDATION_ERRORS);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -553,13 +556,7 @@ export default function BuilderPage() {
       draft?.appName ||
       "";
 
-    const nextAdminName =
-      params.get("adminName") ||
-      draft?.adminName ||
-      "";
-
     setAppName(nextAppName);
-    setAdminName(nextAdminName);
     setAdminPassword("");
 
     setIconFile(null);
@@ -580,7 +577,9 @@ export default function BuilderPage() {
       if (!mounted) return;
       const authed = !error && !!data.user;
       setIsAuthed(authed);
-      if (data.user?.email) setAdminName(data.user.email.toLowerCase());
+      setAuthIdentity(authed && data.user?.email
+        ? { id: data.user.id, email: data.user.email.trim().toLowerCase() }
+        : null);
       setAuthLoading(false);
 
       if (authed) {
@@ -592,7 +591,9 @@ export default function BuilderPage() {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
       const authed = !!session?.user;
-      if (session?.user.email) setAdminName(session.user.email.toLowerCase());
+      setAuthIdentity(session?.user.email
+        ? { id: session.user.id, email: session.user.email.trim().toLowerCase() }
+        : null);
       setIsAuthed(authed);
       setAuthLoading(false);
 
@@ -607,7 +608,22 @@ export default function BuilderPage() {
     };
   }, [supabase]);
   useEffect(() => {
-    if (!isDraftHydrated) {
+    if (!isDraftHydrated || authLoading) return;
+    if (!authIdentity) {
+      adminEmailOwnerIdRef.current = null;
+      setAdminName("");
+      return;
+    }
+    if (adminEmailOwnerIdRef.current === authIdentity.id) return;
+    adminEmailOwnerIdRef.current = authIdentity.id;
+    const draft = loadBuilderDraft();
+    setAdminName(draft?.adminOwnerId === authIdentity.id && draft.adminName
+      ? draft.adminName
+      : authIdentity.email);
+  }, [isDraftHydrated, authLoading, authIdentity]);
+
+  useEffect(() => {
+    if (!isDraftHydrated || !authIdentity || adminEmailOwnerIdRef.current !== authIdentity.id) {
       return;
     }
 
@@ -617,8 +633,9 @@ export default function BuilderPage() {
       uiPack: uiPackName,
       plan: planRef.current,
       adminName: adminName.trim(),
+      adminOwnerId: authIdentity.id,
     });
-  }, [isDraftHydrated, appName, moduleName, uiPackName, adminName]);
+  }, [isDraftHydrated, appName, moduleName, uiPackName, adminName, authIdentity]);
 
   const buildParams = {
     appName: appName.trim() || "Untitled App",
@@ -654,6 +671,7 @@ export default function BuilderPage() {
       uiPack: buildParams.uiPack,
       plan: buildParams.plan,
       adminName: buildParams.adminName,
+      adminOwnerId: authIdentity?.id,
     });
 
     sessionStorage.setItem(CHECKOUT_APP_NAME_STORAGE_KEY, buildParams.appName);
@@ -935,7 +953,7 @@ export default function BuilderPage() {
                       <label className="text-sm font-semibold">Admin Email</label>
                       <span className="text-[10px] uppercase tracking-[0.12em] text-slate-400">REQUIRED</span>
                     </div>
-                    <p className="text-xs text-slate-400">Your verified sign-in email is used for merchant access across your hubs.</p>
+                    <p className="text-xs text-slate-400">Defaults to your Web sign-in email. You can enter a different email for PWA admin access.</p>
                     <div
                       className={`rounded-2xl border bg-white px-4 py-3.5 text-base shadow-[inset_0_1px_0_rgba(255,255,255,0.7),0_10px_24px_rgba(15,23,42,0.04)] transition focus-within:ring-4 md:py-4 md:text-lg ${
                         validationErrors.adminName
@@ -949,8 +967,11 @@ export default function BuilderPage() {
                         autoCorrect="off"
                         spellCheck={false}
                         value={adminName}
-                        readOnly
-                        placeholder="Sign in to set your email"
+                        onChange={(event) => {
+                          setAdminName(event.target.value);
+                          setValidationErrors((prev) => ({ ...prev, adminName: false }));
+                        }}
+                        placeholder="Enter admin email"
                         className="w-full bg-transparent outline-none placeholder:text-slate-400"
                       />
                     </div>
