@@ -37,6 +37,8 @@
 - 第一轮 Web 图标处理单元测试通过，Web 现有单元测试 26 项通过。
 - 第二轮 PWA 图标集成测试 4 项通过，类型检查和 validate 通过。
 - 第三轮 Playwright 在桌面和移动设备模拟下验证 Web 生成 2 项、PWA 图标输出 4 项、Web 到 PWA 完整链路 2 项，全部通过。使用本地模拟云服务，未写入生产商户数据。
-- PWA 类型检查通过。Web 生产构建编译成功，但类型检查被原有 app/app-download/[runId]/page.tsx 的 Next.js 页面参数类型错误阻止。该页面不属于图标链路，本次未修改。需独立修复后才能确认生产构建和部署。
+- PWA 类型检查通过。Web 生产构建编译成功，但类型检查被原有 app/app-download/[runId]/page.tsx 的 Next.js 页面参数类型错误阻止。该页面不属于图标链路，本次未修改。需独立排查本地类型检查与托管构建的差异。
 - 已核对 App Cloud 现有字段。无需数据库迁移。旧存储文件保持原样，现有商户安装图标在允许的来源上由 PWA 动态处理。历史展示 Logo 不会自动重写。
 - 实机 Edge 黑屏仍需发布后重新安装验证，浏览器自动化不能证明 Android 原生问题已解决。
+
+- 部署核验显示 Web 的 www.thinkitdoneapp.com 和 PWA 的 hub.thinkitdoneapp.com 对应的 Vercel 生产部署均为 READY。此状态不代表 Android 实机黑屏已消失。
