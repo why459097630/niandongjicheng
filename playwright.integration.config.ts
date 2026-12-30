@@ -40,7 +40,9 @@ export default defineConfig({
   ],
   webServer: [
     { command: "node tests/fixtures/services.mjs", url: "http://127.0.0.1:54321/__fixture/state", reuseExistingServer: false, timeout: 15000 },
-    { command: "npm run start -- --hostname 127.0.0.1 --port 3201", url: "http://127.0.0.1:3201", env,
+    { command: process.env.NDJC_INTEGRATION_DEV
+      ? "npx next dev --webpack --hostname 127.0.0.1 --port 3201"
+      : "npm run start -- --hostname 127.0.0.1 --port 3201", url: "http://127.0.0.1:3201", env,
       reuseExistingServer: false, timeout: 120000 },
   ],
 });
