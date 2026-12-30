@@ -1,4 +1,4 @@
-import sharp from "sharp";
+import { renderPwaIconPng } from "./iconProcessing";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { insertBuildRecord, insertOperationLogOnce } from "@/lib/build/storage";
 import type { BuildPriority, BuildRequest, StartBuildResponse } from "@/lib/build/types";
@@ -188,34 +188,6 @@ async function uploadStorageObject(input: {
   return `${input.supabaseUrl}/storage/v1/object/public/${encodeURIComponent(input.bucket)}/${input.objectPath}`;
 }
 
-async function renderPwaIconPng(input: {
-  sourceBytes: Buffer;
-  size: number;
-  maskable: boolean;
-}): Promise<Buffer> {
-  const transparentBackground = {
-    r: 255,
-    g: 255,
-    b: 255,
-    alpha: 0,
-  };
-
-  return sharp(input.sourceBytes, {
-    density: 512,
-    animated: false,
-    failOn: "none",
-  })
-    .resize({
-      width: input.size,
-      height: input.size,
-      fit: "cover",
-      position: "center",
-      background: transparentBackground,
-    })
-    .png()
-    .toBuffer();
-}
-
 async function downloadIconUrlSource(input: {
   iconUrl: string;
 }): Promise<{
@@ -346,18 +318,12 @@ async function uploadPwaIcon(input: {
 
   try {
     const [
-      displayLogoBytes,
       icon192Bytes,
       icon512Bytes,
       maskable192Bytes,
       maskable512Bytes,
       appleTouchIconBytes,
     ] = await Promise.all([
-      renderPwaIconPng({
-        sourceBytes: sourceInput.bytes,
-        size: 512,
-        maskable: false,
-      }),
       renderPwaIconPng({
         sourceBytes: sourceInput.bytes,
         size: 192,
@@ -384,6 +350,7 @@ async function uploadPwaIcon(input: {
         maskable: false,
       }),
     ]);
+    const displayLogoBytes = icon512Bytes;
 
     const uploadedSourcePromise = sourceInput.sourceUrl
       ? Promise.resolve(sourceInput.sourceUrl)
