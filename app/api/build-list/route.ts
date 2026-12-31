@@ -4,6 +4,7 @@ import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { getBuildList } from "@/lib/build/getBuildList";
 import { insertOperationLogOnce, syncAuthUserProfile } from "@/lib/build/storage";
 import { runAutoCompensation } from "@/lib/stripe/compensation";
+import { summarizeRenewals, type RenewalOrderEvidence, type RenewalReceiptEvidence } from "@/lib/payments/renewalPresentation";
 import type {
   BuildHistoryItem,
   CloudServiceStatus,
@@ -229,6 +230,8 @@ export async function GET(request: NextRequest) {
     );
 
     let storeMap = new Map<string, AppCloudStoreRow>();
+    const renewalReceipts: RenewalReceiptEvidence[] = [];
+    let receiptEvidenceKnown = false;
 
     if (appCloudUrl && appCloudSecretKey && storeIds.length > 0) {
       const appCloudSupabase = createSupabaseClient(
@@ -254,11 +257,23 @@ export async function GET(request: NextRequest) {
           ((stores || []) as AppCloudStoreRow[]).map((row) => [row.store_id, row]),
         );
       }
+      for (let offset = 0; ; offset += 500) {
+        const { data, error } = await appCloudSupabase.from("cloud_renewal_applications")
+          .select("order_id,store_id,renew_id,applied_at,reversed_at")
+          .in("store_id", storeIds).order("order_id").range(offset, offset + 499);
+        if (error) {
+          console.error("NDJC build-list: failed to load renewal receipts", error);
+          break;
+        }
+        renewalReceipts.push(...(data || []) as RenewalReceiptEvidence[]);
+        if ((data || []).length < 500) { receiptEvidenceKnown = true; break; }
+      }
     }
 
     const serviceSupabase = getWebServiceSupabase();
     let buildOrderMap = new Map<string, StripeOrderLiteRow>();
-    let renewOrderMap = new Map<string, StripeOrderLiteRow>();
+    const renewalOrders: RenewalOrderEvidence[] = [];
+    let paymentEvidenceKnown = false;
 
     if (serviceSupabase) {
       if (runIds.length > 0) {
@@ -294,44 +309,28 @@ export async function GET(request: NextRequest) {
       }
 
       if (storeIds.length > 0) {
-        const { data: renewOrders, error: renewOrdersError } = await serviceSupabase
-          .from("web_stripe_orders")
-          .select(
-            [
-              "id",
-              "order_kind",
-              "user_id",
-              "run_id",
-              "store_id",
-              "status",
-              "compensation_status",
-              "compensation_note",
-              "next_retry_at",
-              "manual_review_required_at",
-              "refunded_at",
-              "created_at",
-              "updated_at",
-            ].join(","),
-          )
-          .eq("user_id", user.id)
-          .eq("order_kind", "renew_cloud")
-          .in("store_id", storeIds)
-          .order("updated_at", { ascending: false });
-
-        if (renewOrdersError) {
-          console.error("NDJC build-list: failed to load renew orders", renewOrdersError);
-        } else {
-          renewOrderMap = keepLatestByUpdatedAt(normalizeStripeOrderRows(renewOrders));
+        for (let offset = 0; ; offset += 500) {
+          const { data, error } = await serviceSupabase.from("web_stripe_orders")
+            .select("id,store_id,order_kind,status,renew_id,paid_at,stripe_payment_intent_id,compensation_status,renewal_applied_at,refunded_at,refund_started_at,payment_reversed_at,unpaid_closed_at,amount_total,currency")
+            .eq("user_id", user.id).eq("order_kind", "renew_cloud")
+            .in("store_id", storeIds).order("id").range(offset, offset + 499);
+          if (error) {
+            console.error("NDJC build-list: failed to load renew orders", error);
+            break;
+          }
+          renewalOrders.push(...(data || []) as RenewalOrderEvidence[]);
+          if ((data || []).length < 500) { paymentEvidenceKnown = true; break; }
         }
       }
     }
 
+    const renewalSummaries = summarizeRenewals(renewalOrders, renewalReceipts, receiptEvidenceKnown && paymentEvidenceKnown);
     const nowMs = Date.now();
 
     const mergedItems: BuildHistoryItem[] = pageItems.map((item) => {
       const store = item.storeId ? storeMap.get(item.storeId) : undefined;
       const buildOrder = buildOrderMap.get(item.runId);
-      const renewOrder = item.storeId ? renewOrderMap.get(item.storeId) : undefined;
+      const renewal = item.storeId ? renewalSummaries.get(item.storeId) : undefined;
 
       return {
         ...item,
@@ -347,12 +346,9 @@ export async function GET(request: NextRequest) {
         buildManualReviewRequiredAt: buildOrder?.manual_review_required_at ?? null,
         buildRefundedAt: buildOrder?.refunded_at ?? null,
 
-        renewOrderStatus: renewOrder?.status ?? null,
-        renewCompensationStatus: renewOrder?.compensation_status ?? null,
-        renewCompensationNote: renewOrder?.compensation_note ?? null,
-        renewNextRetryAt: renewOrder?.next_retry_at ?? null,
-        renewManualReviewRequiredAt: renewOrder?.manual_review_required_at ?? null,
-        renewRefundedAt: renewOrder?.refunded_at ?? null,
+        renewalFailed: renewal?.renewalFailed ?? false,
+        lastRenewal: renewal?.lastRenewal ?? null,
+        renewalEvidenceKnown: receiptEvidenceKnown && paymentEvidenceKnown,
       };
     });
 

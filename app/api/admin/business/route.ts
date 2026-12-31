@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { appCloud } from "@/lib/build/appCloud";
 import { acquisitionFunnel, trialConversion } from "@/lib/admin/businessFunnels";
 import { addOrderMoney, orderPaidTime, summarizeRenewalPlans } from "@/lib/admin/renewalPlanStats";
+import { summarizeRenewals, type RenewalOrderEvidence, type RenewalReceiptEvidence } from "@/lib/payments/renewalPresentation";
 import type {
   BusinessDashboard, BusinessPeriod, BusinessSummary, CloudState, MerchantRecord,
 } from "@/lib/admin/businessTypes";
@@ -22,7 +23,7 @@ type Event = {
   id: string; user_id: string | null; run_id: string | null; event_name: string;
   occurred_at: string; metadata: Record<string, unknown> | null;
 };
-type Order = {
+type Order = RenewalOrderEvidence & {
   id: string; user_id: string; store_id: string | null; order_kind: string; renew_id: string | null;
   status: string; amount_total: number | null; currency: string | null;
   paid_at: string | null; processed_at: string | null; created_at: string;
@@ -69,10 +70,12 @@ export async function GET() {
         const stores = await readAll<Store>((a, b) => cloud.from("stores")
           .select("store_id,service_status,service_start_at,service_end_at,delete_at,created_at")
           .order("store_id").range(a, b));
-        return { available: true, stores };
+        const receipts = await readAll<RenewalReceiptEvidence>((a, b) => cloud.from("cloud_renewal_applications")
+          .select("order_id,store_id,renew_id,applied_at,reversed_at").order("order_id").range(a, b));
+        return { available: true, stores, receipts };
       } catch (error) {
         console.error("Admin business cloud read failed", error);
-        return { available: false, stores: [] as Store[] };
+        return { available: false, stores: [] as Store[], receipts: [] as RenewalReceiptEvidence[] };
       }
     })();
     const [profiles, builds, allViews, events, orders, cloud] = await Promise.all([
@@ -85,7 +88,7 @@ export async function GET() {
         .select("id,user_id,run_id,event_name,occurred_at,metadata").in("event_name", ["builder_opened", "build_started"])
         .order("id").range(a, b)),
       readAll<Order>((a, b) => web.from("web_stripe_orders")
-        .select("id,user_id,store_id,order_kind,renew_id,status,amount_total,currency,paid_at,processed_at,created_at")
+        .select("id,user_id,store_id,order_kind,renew_id,status,amount_total,currency,paid_at,processed_at,created_at,stripe_payment_intent_id,compensation_status,renewal_applied_at,refunded_at,refund_started_at,payment_reversed_at,unpaid_closed_at")
         .eq("order_kind", "renew_cloud").order("id").range(a, b)),
       cloudResult,
     ]);
@@ -115,13 +118,7 @@ export async function GET() {
     }
 
     const profileById = new Map(profiles.map(row => [row.id, row]));
-    const renewByStore = new Map<string, Order[]>();
-    for (const order of renewals) {
-      if (!order.store_id) continue;
-      const list = renewByStore.get(order.store_id) || [];
-      list.push(order);
-      renewByStore.set(order.store_id, list);
-    }
+    const renewalSummaries = summarizeRenewals(orders, cloud.receipts, cloud.available);
     const cloudCounts: BusinessDashboard["cloud"] = { trial: 0, active: 0, expired: 0, deleted: 0, unknown: 0, expiring: 0 };
     const seenStores = new Set<string>();
     const merchants: MerchantRecord[] = [];
@@ -130,7 +127,8 @@ export async function GET() {
       if (seenStores.has(id)) continue;
       seenStores.add(id);
       const store = cloudById.get(id);
-      const paid = renewByStore.get(id) || [];
+      const renewal = renewalSummaries.get(id);
+      const paid = renewal?.effectiveOrders || [];
       const end = timestamp(store?.service_end_at);
       let status: CloudState = "unknown";
       if (store) {
@@ -147,7 +145,7 @@ export async function GET() {
         storeId: id, name: build.app_name || id, email: profileById.get(build.user_id)?.email || null,
         createdAt: build.completed_at || build.created_at, status, expiring,
         expiresAt: store?.service_end_at || null, deleteAt: store?.delete_at || null,
-        renewals: paid.length, revenue,
+        renewals: paid.length, revenue, lastRenewal: renewal?.lastRenewal ?? null,
       });
     }
     const result: BusinessDashboard = {

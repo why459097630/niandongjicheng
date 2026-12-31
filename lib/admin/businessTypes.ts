@@ -17,6 +17,7 @@ export type MerchantRecord = {
   expiresAt: string | null;
   deleteAt: string | null;
   renewals: number;
+  lastRenewal?: { appliedAt: string; days: number } | null;
   revenue: Record<string, number>;
 };
 

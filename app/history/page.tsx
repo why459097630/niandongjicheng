@@ -6,26 +6,6 @@ import AuthControls from "@/components/auth/AuthControls";
 import SiteHeader from "@/components/layout/SiteHeader";
 import { createClient } from "@/lib/supabase/client";
 
-type PaymentOrderStatus =
-  | "created"
-  | "checkout_created"
-  | "paid"
-  | "processing"
-  | "processed"
-  | "failed"
-  | "manual_review_required"
-  | "refund_pending"
-  | "refunded"
-  | "canceled";
-
-type PaymentCompensationStatus =
-  | "none"
-  | "pending_retry"
-  | "retrying"
-  | "manual_review_required"
-  | "refund_pending"
-  | "refunded";
-
 type BuildItem = {
   storeId?: string;
   runId: string;
@@ -50,19 +30,9 @@ type BuildItem = {
   downloadUrl?: string | null;
   publicApkUrl?: string | null;
 
-  buildOrderStatus?: PaymentOrderStatus | null;
-  buildCompensationStatus?: PaymentCompensationStatus | null;
-  buildCompensationNote?: string | null;
-  buildNextRetryAt?: string | null;
-  buildManualReviewRequiredAt?: string | null;
-  buildRefundedAt?: string | null;
-
-  renewOrderStatus?: PaymentOrderStatus | null;
-  renewCompensationStatus?: PaymentCompensationStatus | null;
-  renewCompensationNote?: string | null;
-  renewNextRetryAt?: string | null;
-  renewManualReviewRequiredAt?: string | null;
-  renewRefundedAt?: string | null;
+  lastRenewal?: { appliedAt: string; days: number } | null;
+  renewalFailed?: boolean;
+  renewalEvidenceKnown?: boolean;
 };
 
 type FinalBuildItem = BuildItem & {
@@ -79,8 +49,6 @@ type BuildListResponse = {
 };
 
 const HISTORY_PAGE_SIZE = 10;
-
-const FAILED_SUPPORT_MESSAGE = "Generation failed. Contact support for help or refund review.";
 
 function formatTime(value: string) {
   const date = new Date(value);
@@ -131,87 +99,6 @@ function getCloudStatusMeta(item: BuildItem) {
     return {
       label: "Cloud active",
       className: "border-sky-200 bg-sky-50/70 text-sky-700",
-    };
-  }
-
-  return null;
-}
-
-function getBuildCompensationMeta(item: BuildItem) {
-  if (item.buildOrderStatus === "refunded" || item.buildRefundedAt) {
-    return {
-      label: item.buildRefundedAt
-        ? `Build refunded · ${formatTime(item.buildRefundedAt)}`
-        : "Build refunded",
-      className: "border-red-200/80 bg-white/80 text-red-600 shadow-[0_6px_18px_rgba(239,68,68,0.06)]",
-    };
-  }
-
-  if (
-    item.buildOrderStatus === "manual_review_required" ||
-    item.buildCompensationStatus === "manual_review_required"
-  ) {
-    return {
-      label: item.buildManualReviewRequiredAt
-        ? `Build manual review · ${formatTime(item.buildManualReviewRequiredAt)}`
-        : "Build manual review",
-      className: "border-amber-200/80 bg-white/80 text-amber-700 shadow-[0_6px_18px_rgba(245,158,11,0.08)]",
-    };
-  }
-
-  if (
-    item.buildCompensationStatus === "pending_retry" ||
-    item.buildCompensationStatus === "retrying"
-  ) {
-    return {
-      label: item.buildNextRetryAt
-        ? `Build auto retry · ${formatTime(item.buildNextRetryAt)}`
-        : "Build auto retry scheduled",
-      className: "border-violet-200/80 bg-white/80 text-violet-700 shadow-[0_6px_18px_rgba(139,92,246,0.08)]",
-    };
-  }
-
-  return null;
-}
-
-function getRenewCompensationMeta(item: BuildItem) {
-  if (item.renewOrderStatus === "refunded" || item.renewRefundedAt) {
-    return {
-      label: item.renewRefundedAt
-        ? `Renewal refunded · ${formatTime(item.renewRefundedAt)}`
-        : "Renewal refunded",
-      className: "border-red-200/80 bg-white/80 text-red-600 shadow-[0_6px_18px_rgba(239,68,68,0.06)]",
-    };
-  }
-
-  if (
-    item.renewOrderStatus === "manual_review_required" ||
-    item.renewCompensationStatus === "manual_review_required"
-  ) {
-    return {
-      label: item.renewManualReviewRequiredAt
-        ? `Renewal manual review · ${formatTime(item.renewManualReviewRequiredAt)}`
-        : "Renewal manual review",
-      className: "border-amber-200/80 bg-white/80 text-amber-700 shadow-[0_6px_18px_rgba(245,158,11,0.08)]",
-    };
-  }
-
-  if (
-    item.renewCompensationStatus === "pending_retry" ||
-    item.renewCompensationStatus === "retrying"
-  ) {
-    return {
-      label: item.renewNextRetryAt
-        ? `Renewal auto retry · ${formatTime(item.renewNextRetryAt)}`
-        : "Renewal auto retry scheduled",
-      className: "border-violet-200/80 bg-white/80 text-violet-700 shadow-[0_6px_18px_rgba(139,92,246,0.08)]",
-    };
-  }
-
-  if (item.renewOrderStatus === "refund_pending") {
-    return {
-      label: "Renewal refund pending",
-      className: "border-rose-200/80 bg-white/80 text-rose-600 shadow-[0_6px_18px_rgba(244,63,94,0.08)]",
     };
   }
 
@@ -508,18 +395,9 @@ export default function HistoryPage() {
     {visibleItems.map((item) => {
               const meta = getStageMeta(item.stage);
               const cloudMeta = item.stage === "success" ? getCloudStatusMeta(item) : null;
-              const buildCompensationMeta = getBuildCompensationMeta(item);
-              const renewCompensationMeta = getRenewCompensationMeta(item);
-              const showFailedSupportMessage = item.stage === "failed";
-              const isCloudDeleted = item.cloudStatus === "deleted";
               const canDownload = canDownloadBuild(item);
 
               const isSuccessfulBuild = item.stage === "success";
-              const isRenewOrderBlocked =
-                item.renewCompensationStatus === "pending_retry" ||
-                item.renewCompensationStatus === "retrying" ||
-                item.renewCompensationStatus === "manual_review_required" ||
-                item.renewOrderStatus === "refund_pending";
 
               const isRenewableCloudStatus =
                 item.cloudStatus === "active" || item.cloudStatus === "read_only";
@@ -527,14 +405,10 @@ export default function HistoryPage() {
               const canStartRenewCloud =
                 isSuccessfulBuild &&
                 Boolean(item.storeId) &&
-                isRenewableCloudStatus &&
-                !isRenewOrderBlocked;
-
-              const showRenewUnavailable =
-                isSuccessfulBuild && (!item.storeId || !isRenewableCloudStatus);
+                isRenewableCloudStatus;
 
               const renewUnavailableLabel =
-                item.cloudStatus === "deleted" ? "Cloud deleted" : "Cloud unavailable";
+                !isSuccessfulBuild ? "Renew cloud" : item.cloudStatus === "deleted" ? "Cloud deleted" : "Cloud unavailable";
 
               return (
                 <div
@@ -559,45 +433,22 @@ export default function HistoryPage() {
                               {cloudMeta.label}
                             </div>
                           ) : null}
-                        </div>
-                      </div>
-
-                      {showFailedSupportMessage || buildCompensationMeta || renewCompensationMeta ? (
-                        <div className="mt-3">
-                          <div className="flex flex-wrap items-center gap-2">
-                            {showFailedSupportMessage ? (
-                              <div className="max-w-full shrink-0 rounded-2xl border border-red-200 bg-white/80 px-3 py-1 text-[11px] font-semibold leading-5 text-red-600 shadow-[0_6px_18px_rgba(239,68,68,0.06)] md:rounded-full md:whitespace-nowrap">
-                                {FAILED_SUPPORT_MESSAGE}{" "}
-                                <a className="underline underline-offset-4" href="mailto:support@thinkitdoneapp.com">
-                                  Email support
-                                </a>{" "}
-                                ·{" "}
-                                <a className="underline underline-offset-4" href="/refund">
-                                  Refund Policy
-                                </a>
-                              </div>
-                          ) : null}
-                          {buildCompensationMeta ? (
-                            <div className={`inline-flex shrink-0 items-center rounded-full border px-3 py-1 text-[11px] font-semibold whitespace-nowrap ${buildCompensationMeta.className}`}>
-                              {buildCompensationMeta.label}
-                            </div>
-                          ) : null}
-                          {renewCompensationMeta ? (
-                            <div className={`inline-flex shrink-0 items-center rounded-full border px-3 py-1 text-[11px] font-semibold whitespace-nowrap ${renewCompensationMeta.className}`}>
-                              {renewCompensationMeta.label}
+                          {isSuccessfulBuild && item.renewalFailed ? (
+                            <div className="inline-flex max-w-full items-center rounded-full border border-red-200 bg-red-50/70 px-3 py-1 text-[11px] font-semibold text-red-700">
+                              Renewal failed
                             </div>
                           ) : null}
                         </div>
                       </div>
-                      ) : null}
 
                       {item.stage === "success" ? (
-                        <div className="mt-4 grid grid-cols-2 gap-2.5 lg:grid-cols-4 xl:gap-3">
+                        <div className="mt-4 grid grid-cols-2 gap-2.5 lg:grid-cols-3 xl:grid-cols-5 xl:gap-3">
                           {[
                             { label: "Completed", value: item.completedAt ? formatTime(item.completedAt) : "—" },
                             { label: "Cloud expires", value: item.cloudExpiresAt ? formatTime(item.cloudExpiresAt) : "—" },
                             { label: "Cloud deletes at", value: item.cloudDeletesAt ? formatTime(item.cloudDeletesAt) : "—" },
                             { label: "Store ID", value: item.storeId || "—" },
+                            { label: "Last renewal", value: item.lastRenewal ? `${formatTime(item.lastRenewal.appliedAt)} · ${item.lastRenewal.days} days` : "—" },
                           ].map(({ label, value }) => (
                             <div key={label} className="min-w-0 rounded-2xl border border-slate-200/70 bg-slate-50/65 px-4 py-3">
                               <div className="text-xs font-medium uppercase tracking-[0.1em] text-slate-500">{label}</div>
@@ -607,33 +458,12 @@ export default function HistoryPage() {
                         </div>
                       ) : null}
 
-                      {item.buildCompensationNote || item.renewCompensationNote ? (
-                        <div className="mt-3 break-words rounded-2xl border border-slate-200/70 bg-white/80 px-4 py-3 text-sm leading-6 text-slate-600">
-                          <div>
-                            {item.buildCompensationNote ? `Build: ${item.buildCompensationNote}` : ""}
-                            {item.buildCompensationNote && item.renewCompensationNote ? " · " : ""}
-                            {item.renewCompensationNote ? `Renewal: ${item.renewCompensationNote}` : ""}
-                          </div>
-                          <div className="mt-2 text-xs leading-5 text-slate-500">
-                            For billing, refund, or manual review questions, contact{" "}
-                            <a className="font-semibold text-[#0f172a] underline underline-offset-4" href="mailto:support@thinkitdoneapp.com">
-                              support@thinkitdoneapp.com
-                            </a>{" "}
-                            or review the{" "}
-                            <a className="font-semibold text-[#0f172a] underline underline-offset-4" href="/refund">
-                              Refund Policy
-                            </a>
-                            .
-                          </div>
-                        </div>
-                      ) : null}
                     </div>
 
                     <div className="flex w-full flex-wrap gap-3 lg:w-[164px] lg:shrink-0 lg:self-center lg:justify-end">
 
 
-{item.stage === "success" ? (
-  <div className="flex w-full flex-col items-stretch gap-2 lg:items-end">
+<div className="flex w-full flex-col items-stretch gap-2 lg:items-end">
     {canDownload ? (
       <a
         href={`/api/build-status?runId=${encodeURIComponent(item.runId)}&download=1&event=history_download`}
@@ -643,17 +473,16 @@ export default function HistoryPage() {
         Download
       </a>
     ) : (
-      <div
-        aria-disabled="true"
+      <button
+        type="button" disabled
         className="inline-flex h-[42px] w-full cursor-not-allowed items-center justify-center gap-2 rounded-full border border-slate-200/70 bg-slate-50 px-5 text-sm font-medium text-slate-500 lg:h-[40px] lg:w-[164px]"
       >
         <Download className="h-4 w-4" />
-        Unavailable
-      </div>
+        {isSuccessfulBuild ? "Unavailable" : "Download"}
+      </button>
     )}
 
-    {isSuccessfulBuild ? (
-      canStartRenewCloud ? (
+    {canStartRenewCloud ? (
         <button
           type="button"
           onClick={() => {
@@ -678,21 +507,15 @@ export default function HistoryPage() {
           <ArrowRight className="h-4 w-4 rotate-[-45deg]" />
           Renew cloud
         </button>
-      ) : showRenewUnavailable ? (
-        <div
-          aria-disabled="true"
+      ) : (
+        <button
+          type="button" disabled
           className="inline-flex h-[42px] w-full cursor-not-allowed items-center justify-center rounded-full border border-slate-200/70 bg-slate-50 px-5 text-sm font-medium text-slate-500 lg:h-[40px] lg:w-[164px]"
         >
           {renewUnavailableLabel}
-        </div>
-      ) : (
-        <div className="inline-flex h-[42px] w-full items-center justify-center rounded-full border border-amber-200 bg-amber-50 px-5 text-sm font-semibold text-amber-700 shadow-[0_6px_14px_rgba(245,158,11,0.08)] lg:h-[40px] lg:w-[164px]">
-          Renewal processing
-        </div>
-      )
-    ) : null}
+        </button>
+      )}
   </div>
-) : null}
 
 
                     </div>

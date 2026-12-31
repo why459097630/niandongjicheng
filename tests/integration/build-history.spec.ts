@@ -47,12 +47,12 @@ test("历史列表仅显示本人并支持分页和续费入口", async ({ page,
   const originalViewport = page.viewportSize();
   const grid = page.getByText("Cloud expires", { exact: true }).first().locator("..").locator("..");
   const cells = grid.locator(":scope > div");
-  await expect(cells).toHaveCount(4);
-  for (const [width, columns] of [[390, 2], [768, 2], [1280, 4]]) {
+  await expect(cells).toHaveCount(5);
+  for (const [width, columns] of [[390, 2], [768, 2], [1280, 5]]) {
     await page.setViewportSize({ width, height: 900 });
-    const boxes = await Promise.all(Array.from({ length: 4 }, (_, index) => cells.nth(index).boundingBox()));
+    const boxes = await Promise.all(Array.from({ length: 5 }, (_, index) => cells.nth(index).boundingBox()));
     expect(boxes.every(Boolean)).toBeTruthy();
-    const [first, second, third, fourth] = boxes.map(box => box!);
+    const [first, second, third, fourth, fifth] = boxes.map(box => box!);
     expect(Math.abs(first.y - second.y)).toBeLessThan(2);
     expect(Math.abs(first.width - second.width)).toBeLessThan(2);
     if (columns === 2) {
@@ -62,6 +62,7 @@ test("历史列表仅显示本人并支持分页和续费入口", async ({ page,
     } else {
       expect(Math.abs(first.y - third.y)).toBeLessThan(2);
       expect(Math.abs(first.y - fourth.y)).toBeLessThan(2);
+      expect(Math.abs(first.y - fifth.y)).toBeLessThan(2);
     }
   }
   if (originalViewport) await page.setViewportSize(originalViewport);
@@ -102,4 +103,44 @@ test("历史远端产物缺失或过期时记录下载失败", async ({ context,
   expect((await context.request.get("/api/download-artifact?runId=" + runId)).status()).toBe(404);
   await seed(request, { github: { status: { status: "running" } } });
   expect((await context.request.get("/api/download-artifact?runId=" + runId)).status()).toBe(409);
+});
+
+test("续期失败仅来自已付最终失败，旧未付款不阻塞入口且实际到账统一展示", async ({ page, context, request }) => {
+  const now = new Date().toISOString();
+  const storeId = "store_000001";
+  const paid = { user_id: ids.alice, store_id: storeId, order_kind: "renew_cloud", renew_id: "90d",
+    status: "processed", paid_at: now, stripe_payment_intent_id: "CAPTURE-A", amount_total: 13900,
+    currency: "usd", created_at: now, updated_at: now };
+  const successful = { id: "payment-A", ...paid };
+  const unpaid = { id: "old-unpaid", ...paid, status: "manual_review_required", paid_at: null,
+    stripe_payment_intent_id: null, compensation_status: "manual_review_required",
+    compensation_note: "internal unpaid note", updated_at: "2099-01-01T00:00:00Z" };
+  const failed = { id: "payment-B", ...paid, stripe_payment_intent_id: "CAPTURE-B",
+    status: "manual_review_required", compensation_status: "manual_review_required" };
+  const tables = { builds: [{ id: "build-1", user_id: ids.alice, run_id: "run-1", app_name: "Renewal Shop",
+    store_id: storeId, status: "success", plan: "free", created_at: now,
+    download_url: "/api/download-pwa-package?runId=run-1" }], web_stripe_orders: [successful, unpaid, failed] };
+  const cloud = { stores: [{ store_id: storeId, service_status: "active", is_write_allowed: true,
+    service_end_at: new Date(Date.now()+90*86400000).toISOString(), delete_at: new Date(Date.now()+104*86400000).toISOString() }],
+    cloud_renewal_applications: [{ order_id: successful.id, store_id: storeId, renew_id: "90d", applied_at: now, reversed_at: null }] };
+  await seed(request, { tables, cloud });
+  await signIn(context, "alice");
+  await page.goto("/history");
+  await expect(page.getByText("Renewal failed", { exact: true })).toBeVisible();
+  await expect(page.getByText("Last renewal", { exact: true }).locator("..")).toContainText("90 days");
+  await expect(page.getByText("internal unpaid note")).toHaveCount(0);
+  await expect(page.getByRole("button", {name:"Renew cloud"})).toBeEnabled();
+  // Refund completion is a terminal state; the earlier effective renewal remains visible.
+  await seed(request, { tables: { web_stripe_orders: [successful, unpaid, { ...failed, status: "refunded", refunded_at: now }] } });
+  await page.reload();
+  await expect(page.getByText("Last renewal", { exact: true }).locator("..")).toContainText("90 days");
+  await expect(page.getByText("Renewal failed", { exact: true })).toHaveCount(0);
+  await context.clearCookies();
+  await signIn(context, "admin");
+  await page.goto("/admin");
+  await page.getByRole("button", { name: "商家记录" }).click();
+  const card = page.getByRole("article").filter({hasText:"Renewal Shop"});
+  await expect(card.getByText("最近一次续期").locator("..")).toContainText("90 天");
+  await expect(card.getByText("续费次数").locator("..")).toContainText("1");
+  await expect(card.getByText("累计续费").locator("..")).toContainText("$139.00");
 });

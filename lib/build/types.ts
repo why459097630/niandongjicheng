@@ -201,6 +201,9 @@ export type BuildHistoryItem = {
   buildManualReviewRequiredAt?: string | null;
   buildRefundedAt?: string | null;
 
+  lastRenewal?: { appliedAt: string; days: number } | null;
+  renewalFailed?: boolean;
+  renewalEvidenceKnown?: boolean;
   renewOrderStatus?: PaymentOrderStatus | null;
   renewCompensationStatus?: PaymentCompensationStatus | null;
   renewCompensationNote?: string | null;

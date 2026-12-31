@@ -223,11 +223,12 @@ export default function AdminBusinessDashboard({ view, onOpenMerchants }: {
                 {row.expiring && <span className="rounded-full bg-violet-50 px-2.5 py-1 text-xs font-semibold text-violet-700">即将到期</span>}
               </div>
               <p className="mt-1 break-all text-sm text-slate-500">{row.storeId} · {row.email || "邮箱未知"}</p>
-              <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-5">
+              <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
                 {[
                   ["生成时间", date(row.createdAt)], ["云到期时间", date(row.expiresAt)],
-                  ["计划删库时间", date(row.deleteAt)], ["续费次数", number.format(row.renewals)],
-                  ["累计续费", money(row.revenue)],
+                  ["计划删库时间", date(row.deleteAt)], ["续费次数", data.cloudAvailable ? number.format(row.renewals) : "—"],
+                  ["累计续费", data.cloudAvailable ? money(row.revenue) : "—"],
+                  ["最近一次续期", row.lastRenewal ? `${date(row.lastRenewal.appliedAt)} · ${row.lastRenewal.days} 天` : "—"],
                 ].map(([label, value]) => <div key={label} className="rounded-xl border border-slate-200/70 bg-white/80 px-3 py-2">
                   <div className="text-xs text-slate-500">{label}</div>
                   <div className="mt-1 break-words text-sm font-semibold text-slate-800">{value}</div>
