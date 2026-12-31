@@ -26,10 +26,25 @@ function route({
     '@/lib/stripe/orders': { getOrderById: async id => { assert.equal(id, orderId); return order; } },
     '@/lib/build/appCloud': { appCloud: () => ({
       from: () => ({ select() { return this; }, eq() { return this; },
+        order() { return this; }, range: async () => ({ data: [], error: null }),
         maybeSingle: async () => { receiptCalls++; return { data: receipt, error: receiptError ? new Error('offline') : null }; } })
     }) },
     '@/lib/paypal/pricing': { getPayPalCurrency: () => 'USD', getPayPalRenewAmountCents: id => ({ '30d': 4900, '90d': 13900, '180d': 26900 })[id] },
   };
+  const helperSource = ts.transpileModule(fs.readFileSync('lib/payments/renewalCheckoutView.ts','utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS }
+  }).outputText;
+  const helper = { exports: {} };
+  const helperMocks = { ...mocks, 
+    '@/lib/supabase/admin': { createAdminClient: () => ({
+      from: () => ({select(){return this},eq(){return this},order(){return this},range:async()=>({data:[],error:null})})
+    }) },
+    '@/lib/paypal/renewalEnvironment': { matchesRenewalEnvironment: () => true },
+    './renewalPresentation': require('../lib/payments/renewalPresentation.ts')
+  };
+  vm.runInNewContext(helperSource, { module: helper, exports: helper.exports,
+    require: name => { if (!(name in helperMocks)) throw new Error(name); return helperMocks[name]; } });
+  mocks['@/lib/payments/renewalCheckoutView'] = helper.exports;
   vm.runInNewContext(source, { module: mod, exports: mod.exports, Response, URL,
     require: name => { if (!(name in mocks)) throw new Error(name); return mocks[name]; } });
   return { get: mod.exports.GET, calls: () => cloudCalls, receipts: () => receiptCalls };
@@ -63,8 +78,9 @@ test('order status requires matching owner, store and renewal kind', async () =>
   assert.equal((await route().get(request('invalid'))).status, 400);
 });
 test('only a processed order with an unreversed receipt is fulfilled', async () => {
-  const order = { user_id: 'owner', store_id: 'store', order_kind: 'renew_cloud', status: 'processed' };
-  for (const [receipt, fulfilled] of [[null, false], [{ reversed_at: '2026-01-01' }, false], [{ reversed_at: null }, true]]) {
+  const order = { id: orderId, user_id:'owner', store_id:'store', order_kind:'renew_cloud', status:'processed', renew_id:'30d', paid_at:'2026-12-31T00:00:00Z', stripe_payment_intent_id:'CAPTURE' };
+  const matching = { order_id: orderId, store_id: 'store', renew_id:'30d', applied_at:'2026-12-31T00:01:00Z' };
+  for (const [receipt, fulfilled] of [[null, false], [{ ...matching, reversed_at: '2026-01-01' }, false], [{ ...matching, reversed_at: null }, true]]) {
     const response = await route({ order, receipt }).get(request(orderId));
     assert.equal(response.status, 200);
     assert.equal((await response.json()).fulfilled, fulfilled);

@@ -45,7 +45,7 @@ export async function POST(request: Request) {
       if (!order || order.order_kind !== "renew_cloud" || order.store_id !== storeId || order.user_id !== userId) {
         throw new RenewalRequestError(404, "Renewal order not found.");
       }
-      if (order.status === "payment_reversed") return json({ ok: true, status: "manual_review_required", paymentReversed: true, checkoutState: "refunded" });
+      if (order.status === "payment_reversed") return json({ ok: true, status: "manual_review_required", paymentReversed: true, checkoutState: "reversed" });
       let current = order;
       if (order.status === "checkout_created" && order.stripe_session_id && matchesRenewalEnvironment(order)) {
         const paypal = await getPayPalOrder(order.stripe_session_id);

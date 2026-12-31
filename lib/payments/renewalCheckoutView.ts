@@ -6,9 +6,9 @@ import { renewalPresentation, summarizeRenewals, type RenewalReceiptEvidence, ty
 
 export function checkoutState(order: StripeOrderRecord, receipt: RenewalReceiptEvidence | null) {
   const presentation = renewalPresentation(order, receipt, true);
-  if (presentation === "refunded") return "refunded";
+  if (presentation === "refunded") return order.status === "refunded" || order.refunded_at ? "refunded" : "reversed";
   if (order.status === "refund_pending") return "refund_pending";
-  if (presentation === "applied") return "processed";
+  if (presentation === "applied") return receipt?.renew_id === order.renew_id && receipt.applied_at && Number.isFinite(Date.parse(receipt.applied_at)) ? "processed" : "verification_pending";
   if (presentation === "failed") return "renewal_failed";
   if (presentation === "unknown") return "verification_pending";
   if (presentation === "unpaid") {
