@@ -1,5 +1,6 @@
 import { appCloud, cloudRpc } from "@/lib/build/appCloud";
-import { getPayPalCapture, getPayPalOrder, readPayPalPaidAt } from "@/lib/paypal/client";
+import { getPayPalCapture, getPayPalOrder, readPayPalPaidAt, getPayPalMode } from "@/lib/paypal/client";
+import { matchesRenewalEnvironment } from "@/lib/paypal/renewalEnvironment";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { unpaidCheckoutCanClose } from "./renewalPaymentState";
 import { getOrderById, type StripeOrderRecord } from "@/lib/stripe/orders";
@@ -41,7 +42,7 @@ async function closeCheckout(order: StripeOrderRecord, uncertain: boolean) {
 }
 
 async function inspectCheckout(order: StripeOrderRecord) {
-  if (!order.store_id || !order.stripe_session_id || !order.price_id?.startsWith("paypal:") ||
+  if (!matchesRenewalEnvironment(order) || !order.store_id || !order.stripe_session_id || !order.price_id?.startsWith("paypal:") ||
       order.status !== "checkout_created" || order.paid_at) return false;
   const age = Date.now() - Date.parse(order.capture_attempted_at || order.created_at);
   if (age < (order.capture_attempted_at ? 5 : 30) * minute) return false;
@@ -72,6 +73,7 @@ export async function recoverRenewalCheckouts() {
   const cutoff = iso(Date.now() - 30 * minute);
   const { data: rows, error } = await db.from("web_stripe_orders").select("*")
     .eq("order_kind", "renew_cloud").eq("status", "checkout_created")
+    .or(`payment_environment.is.null,payment_environment.eq.${getPayPalMode()}`)
     .or(`created_at.lt.${cutoff},capture_attempted_at.not.is.null`)
     .or(`next_capture_check_at.is.null,next_capture_check_at.lte.${now}`)
     .order("next_capture_check_at", { ascending: true, nullsFirst: true }).order("created_at").limit(3);
@@ -130,7 +132,8 @@ export async function recoverUnpaidRenewalHolds() {
   }
   // An uncertain capture can arrive after local closure, even without a webhook.
   const { data: late, error: lateError } = await createAdminClient().from("web_stripe_orders")
-    .select("id,stripe_session_id").eq("order_kind", "renew_cloud").eq("status", "manual_review_required")
+    .select("id,stripe_session_id,payment_environment").eq("order_kind", "renew_cloud")
+    .or(`payment_environment.is.null,payment_environment.eq.${getPayPalMode()}`).eq("status", "manual_review_required")
     .not("unpaid_closed_at", "is", null).is("paid_at", null).not("stripe_session_id", "is", null)
     .or(`next_capture_check_at.is.null,next_capture_check_at.lte.${now}`)
     .order("next_capture_check_at", { ascending: true, nullsFirst: true }).limit(3);
@@ -142,12 +145,12 @@ export async function recoverUnpaidRenewalHolds() {
       .or(`next_capture_check_at.is.null,next_capture_check_at.lte.${now}`).select("id").maybeSingle();
     if (claimError || !claimed) continue;
     try {
+      const order = await getOrderById(row.id);
+      if (!order || !matchesRenewalEnvironment(order)) continue;
       const provider = await getPayPalOrder(row.stripe_session_id);
       const capture = provider.purchase_units?.[0]?.payments?.captures?.[0];
       if (provider.status === "COMPLETED" && capture?.status === "COMPLETED" && capture.id) {
         const verified = await getPayPalCapture(capture.id);
-        const order = await getOrderById(row.id);
-        if (!order) continue;
         const price = getPayPalOrderPrice(order);
         if (verified.status === "COMPLETED" && verified.amount?.currency_code?.toUpperCase() === price.currency &&
             Math.round(Number(verified.amount?.value) * 100) === price.amountCents) {

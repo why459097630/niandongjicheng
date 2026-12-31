@@ -50,6 +50,7 @@ export type StripeOrderRecord = {
   amount_total: number | null;
   currency: string | null;
   price_id: string | null;
+  payment_environment?: "sandbox" | "live" | null;
   checkout_completed_at: string | null;
   unpaid_closed_at?: string | null;
   payment_reversed_at?: string | null;
@@ -183,14 +184,15 @@ export async function createRenewOrder(input: {
   priceId: string;
   source: "web" | "pwa";
   merchantName: string | null;
+  paymentEnvironment: "sandbox" | "live";
  }): Promise<{ decision: "create" | "reuse" | "busy"; order?: StripeOrderRecord }> {
   const supabase = getServiceSupabase();
   const encrypted = encryptOrderPayload(input.payload);
-  const { data, error } = await supabase.rpc("ndjc_reserve_renew_checkout_v2", {
+  const { data, error } = await supabase.rpc("ndjc_reserve_renew_checkout_v3", {
     p_user_id: input.userId, p_store_id: input.storeId, p_renew_id: input.renewId,
     p_amount: input.amountCents, p_currency: input.currency.toLowerCase(), p_price_id: input.priceId,
     p_ciphertext: encrypted.ciphertext, p_iv: encrypted.iv, p_tag: encrypted.tag,
-    p_source: input.source, p_merchant_name: input.merchantName,
+    p_source: input.source, p_merchant_name: input.merchantName, p_payment_environment: input.paymentEnvironment,
   });
   if (error) throw new Error(error.message);
   if (!data || !["create", "reuse", "busy"].includes(data.decision)) throw new Error("Invalid renewal reservation.");

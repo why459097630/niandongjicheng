@@ -2,6 +2,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { cloudRpc } from "@/lib/build/appCloud";
 import { readProviderRefund } from "@/lib/payments/refundProvider";
 import { reconcileRefund } from "@/lib/payments/refundService";
+import { requireRenewalEnvironment } from "@/lib/paypal/renewalEnvironment";
 import { matchesFullRefund } from "@/lib/payments/orderSafety";
 
 // Called only after the provider's webhook signature has been verified.
@@ -11,6 +12,7 @@ export async function recordExternalPayPalRefund(captureId: string, refundId: st
     .eq("stripe_payment_intent_id", captureId).eq("order_kind", "renew_cloud").maybeSingle();
   if (error) throw new Error(error.message);
   if (!order || !String(order.price_id || "").startsWith("paypal:")) return;
+  requireRenewalEnvironment(order);
   if (order.status === "refunded" || order.status === "payment_reversed") return;
   if (order.provider_refund_id && order.provider_refund_id !== refundId) {
     await db.from("web_stripe_orders").update({

@@ -649,3 +649,22 @@ test("长期未知支付释放占用，迟到付款只进入人工核对", async
     stripe_payment_intent_id: "CAPTURE-PAYPAL-1" });
   expect(current.cloud.stores[0].service_end_at).toBe(end);
 });
+
+test("不同 PayPal 环境不会互用 checkout 或向错误环境请求捕获", async ({ context, request }) => {
+  await setup(request);
+  const initial = await state(request);
+  const foreign = { id: orderId, user_id: ids.alice, order_kind: "renew_cloud", store_id: storeId,
+    renew_id: "30d", status: "checkout_created", payment_environment: "live",
+    price_id: "paypal:renew_cloud:30d", stripe_session_id: "FOREIGN-1", checkout_source: "web",
+    amount_total: 4900, currency: "usd", created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+  await seed(request, { tables: { ...initial.tables, web_stripe_orders: [foreign] } });
+  await signIn(context, "alice");
+  expect((await context.request.post("/api/paypal/capture-order", { data: { paypalOrderId: "FOREIGN-1" } })).ok()).toBeFalsy();
+  expect((await state(request)).calls.filter((c: {path:string}) => c.path.includes("/__paypal/v2/checkout/orders/FOREIGN-1"))).toHaveLength(0);
+  const response = await context.request.post("/api/paypal/create-renew-order", { data: { storeId, renewId: "30d" } });
+  expect(response.status()).toBe(200);
+  const current = await state(request);
+  expect(current.tables.web_stripe_orders.find((o: any) => o.id === orderId).status).toBe("checkout_created");
+  expect(current.tables.web_stripe_orders.find((o: any) => o.id !== orderId).payment_environment).toBe("sandbox");
+  expect(current.cloud.stores[0].service_end_at).toBe(end);
+});

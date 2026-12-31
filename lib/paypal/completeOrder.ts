@@ -8,6 +8,7 @@ import {
   getPayPalPriceMarker,
 } from "@/lib/paypal/pricing";
 import { getPayPalOrderPrice } from "@/lib/paypal/orderPrice";
+import { requireRenewalEnvironment } from "@/lib/paypal/renewalEnvironment";
 import { cloudRpc } from "@/lib/build/appCloud";
 import { RenewalRequestError } from "@/lib/paypal/cloudRenewalCheckout";
 
@@ -30,6 +31,7 @@ export async function completePayPalOrder(paypalOrderId: string, expectedKind?: 
   if (order.status !== "checkout_created") {
     throw new RenewalRequestError(409, "This order cannot be captured.");
   }
+  requireRenewalEnvironment(order);
   const price = getPayPalOrderPrice(order);
   let approvedCapture = completedCapture;
   if (order.order_kind === "renew_cloud") {

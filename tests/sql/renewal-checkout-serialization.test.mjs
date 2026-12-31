@@ -48,3 +48,22 @@ test("拒绝无效报价且仅服务角色可调用", async () => {
   const r = await db.query("select has_function_privilege('authenticated','public.ndjc_claim_renew_capture(uuid,text)','execute') as allowed");
   assert.equal(r.rows[0].allowed, false);
 });
+
+await db.exec(await readFile(new URL("../../supabase/migrations/20261231134000_renewal_payment_environment.sql", import.meta.url), "utf8"));
+const reserveMode = async (store, mode, plan = "30d") => (await db.query(
+  "select public.ndjc_reserve_renew_checkout_v3($1,$2,$3,4900,'usd',$4,'c','i','t','web','Shop',$5) as result",
+  ["11111111-1111-4111-8111-111111111111", store, plan, "paypal:renew_cloud:" + plan, mode])).rows[0].result;
+test("不同 PayPal 环境独立保留未支付订单，捕获仍全商家互斥", async () => {
+  const sandbox = await reserveMode("mode-test","sandbox");
+  assert.equal(sandbox.order.payment_environment,"sandbox");
+  await db.query("update public.web_stripe_orders set status='checkout_created',stripe_session_id='sandbox-1' where id=$1",[sandbox.order.id]);
+  const live = await reserveMode("mode-test","live");
+  assert.notEqual(live.order.id,sandbox.order.id);
+  assert.equal(live.order.payment_environment,"live");
+  assert.equal((await reserveMode("mode-test","sandbox")).order.id,sandbox.order.id);
+  await db.query("select public.ndjc_claim_renew_capture($1,'mode-test')",[sandbox.order.id]);
+  assert.equal((await reserveMode("mode-test","live")).decision,"busy");
+  await assert.rejects(reserveMode("invalid","unknown"),/Invalid renewal checkout/);
+  const privilege = await db.query("select has_function_privilege('authenticated','public.ndjc_reserve_renew_checkout_v3(uuid,text,text,integer,text,text,text,text,text,text,text,text)','execute') as ok");
+  assert.equal(privilege.rows[0].ok,false);
+});

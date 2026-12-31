@@ -2,6 +2,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getOrderById, type StripeOrderRecord } from "@/lib/stripe/orders";
 import { getBuildRecordByRunId, insertOperationLog } from "@/lib/build/storage";
 import { appCloud, cloudRpc } from "@/lib/build/appCloud";
+import { matchesRenewalEnvironment } from "@/lib/paypal/renewalEnvironment";
 import { isFinalPaidReview } from "@/lib/payments/renewalPresentation";
 import { canReplayRefund, canStartRefund, getPaymentProvider, getRefundOutcome, matchesFullRefund } from "@/lib/payments/orderSafety";
 import { readProviderRefund, submitProviderRefund, RefundReviewRequired, verifyPayPalRenewalCapture, readVerifiedPayPalRefund } from "@/lib/payments/refundProvider";
@@ -41,6 +42,7 @@ async function logRefund(order: StripeOrderRecord, eventName: "payment_refund_st
 export async function startRefund(orderId: string, reason: string): Promise<RefundResult> {
   const order = await getOrderById(orderId);
   if (!order) return skipped("订单不存在。");
+  if (!matchesRenewalEnvironment(order)) return skipped("该订单属于另一个 PayPal 环境。");
   if (order.status === "refunded") return { ok: true, status: "refunded" };
   if (order.status === "refund_pending") return reconcileRefund(orderId);
   if (!reason.trim() || !canStartRefund(order) ||
@@ -184,6 +186,7 @@ export async function resolvePayPalRenewalRefund(orderId: string, refundId: stri
       getPaymentProvider(order) !== "paypal" || !order.stripe_session_id ||
       !order.stripe_payment_intent_id || !order.amount_total || !order.currency ||
       order.provider_refund_id || order.stripe_refund_id) return skipped("订单状态已变化，请刷新。");
+  if (!matchesRenewalEnvironment(order)) return skipped("该订单属于另一个 PayPal 环境。");
   if (Boolean(refundId) === confirmedNoRefund) return skipped("请选择已有退款编号或确认尚未退款。");
   try {
     const capture = await verifyPayPalRenewalCapture({ sessionId: order.stripe_session_id,

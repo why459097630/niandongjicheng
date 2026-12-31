@@ -80,8 +80,14 @@ function getRequiredEnv(name: string): string {
   return value;
 }
 
-export function getPayPalBaseUrl(): string {
+export function getPayPalMode(): "sandbox" | "live" {
   const mode = (process.env.PAYPAL_MODE || "sandbox").trim().toLowerCase();
+  if (mode !== "sandbox" && mode !== "live") throw new Error("Invalid PAYPAL_MODE.");
+  return mode;
+}
+
+export function getPayPalBaseUrl(): string {
+  const mode = getPayPalMode();
 
   if (mode === "live") {
     return "https://api-m.paypal.com";

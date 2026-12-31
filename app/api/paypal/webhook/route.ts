@@ -17,6 +17,7 @@ import {
 import { recordLateRenewalCapture } from "@/lib/payments/renewalPaymentRecovery";
 import { recordPayPalPaymentReversal } from "@/lib/payments/paymentReversal";
 import { recordExternalPayPalRefund } from "@/lib/payments/externalRefund";
+import { requireRenewalEnvironment } from "@/lib/paypal/renewalEnvironment";
 import { getPayPalOrderPrice } from "@/lib/paypal/orderPrice";
 
 export const runtime = "nodejs";
@@ -98,6 +99,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
+    requireRenewalEnvironment(order);
     if (order.status === "processed" || (order.order_kind === "renew_cloud" &&
         ["refund_pending", "refunded", "payment_reversed"].includes(order.status))) {
       // A replayed capture must never re-open a refunded or reversed renewal.

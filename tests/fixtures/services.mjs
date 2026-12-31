@@ -94,13 +94,15 @@ function filterRows(rows, params) {
 }
 function rpc(cloud, name, args) {
   const nowIso = now();
-  if (name === "ndjc_reserve_renew_checkout_v2") {
+  if (name === "ndjc_reserve_renew_checkout_v2" || name === "ndjc_reserve_renew_checkout_v3") {
     const orders = table(false, "web_stripe_orders");
     const matches = orders.filter(o => o.order_kind === "renew_cloud" && o.store_id === args.p_store_id);
     if (matches.some(o => o.paid_at && ["paid","processing","failed","manual_review_required","refund_pending"].includes(o.status)))
       return { decision: "busy" };
-    const existing = matches.find(o => ["created","checkout_created"].includes(o.status));
+    if (args.p_payment_environment && matches.some(o => o.status === "checkout_created" && o.capture_attempted_at && o.payment_environment !== args.p_payment_environment)) return { decision: "busy" };
+    const existing = matches.find(o => ["created","checkout_created"].includes(o.status) && (!args.p_payment_environment || !o.payment_environment || o.payment_environment === args.p_payment_environment));
     if (existing) {
+      if (args.p_payment_environment && !existing.payment_environment && existing.status === "created") return { decision: "busy" };
       if (existing.user_id !== args.p_user_id || existing.renew_id !== args.p_renew_id ||
           existing.checkout_source !== args.p_source || existing.amount_total !== args.p_amount)
         return { decision: "busy" };
@@ -109,7 +111,7 @@ function rpc(cloud, name, args) {
     const order = { id: randomUUID(), order_kind: "renew_cloud", user_id: args.p_user_id,
       store_id: args.p_store_id, renew_id: args.p_renew_id, status: "created",
       amount_subtotal: args.p_amount, amount_total: args.p_amount, currency: args.p_currency,
-      price_id: args.p_price_id, checkout_source: args.p_source, merchant_name: args.p_merchant_name,
+      price_id: args.p_price_id, checkout_source: args.p_source, merchant_name: args.p_merchant_name, payment_environment: args.p_payment_environment || null,
       payload_ciphertext: args.p_ciphertext, payload_iv: args.p_iv, payload_tag: args.p_tag,
       created_at: nowIso, updated_at: nowIso };
     orders.push(order); return { decision: "create", order };

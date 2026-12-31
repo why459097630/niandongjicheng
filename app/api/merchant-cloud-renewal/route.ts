@@ -1,6 +1,7 @@
 import { authorizeMerchantRenewal, checkMerchantRenewalReadiness } from "@/lib/paypal/merchantCloudRenewal";
 import { createCloudRenewalCheckout, isCloudRenewId, RenewalRequestError } from "@/lib/paypal/cloudRenewalCheckout";
 import { getPayPalCurrency, getPayPalRenewAmountCents } from "@/lib/paypal/pricing";
+import { matchesRenewalEnvironment } from "@/lib/paypal/renewalEnvironment";
 import { getPayPalOrder } from "@/lib/paypal/client";
 import { completePayPalOrder } from "@/lib/paypal/completeOrder";
 import { getOrderById } from "@/lib/stripe/orders";
@@ -50,6 +51,9 @@ export async function POST(request: Request) {
           .select("reversed_at").eq("order_id", order.id).eq("store_id", storeId).maybeSingle();
         if (error) throw new Error("Unable to verify renewal.");
         return json({ ok: true, status: receipt && !receipt.reversed_at ? "processed" : "verification_pending" });
+      }
+      if (order.status === "checkout_created" && !matchesRenewalEnvironment(order)) {
+        return json({ ok: true, status: order.capture_attempted_at ? "verification_pending" : "checkout_unavailable" });
       }
       if (order.status === "checkout_created" && order.stripe_session_id) {
         const paypal = await getPayPalOrder(order.stripe_session_id);

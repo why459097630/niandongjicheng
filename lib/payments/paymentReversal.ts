@@ -1,4 +1,5 @@
 import { cloudRpc } from "@/lib/build/appCloud";
+import { requireRenewalEnvironment } from "@/lib/paypal/renewalEnvironment";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { PayPalWebhookEvent } from "@/lib/paypal/client";
 import { getOrderBySessionId } from "@/lib/stripe/orders";
@@ -29,6 +30,7 @@ export async function recordPayPalPaymentReversal(event: PayPalWebhookEvent) {
   const order = matched || (sessionId ? await getOrderBySessionId(sessionId) : null);
   if (!order) throw new Error("Reversal order not found.");
   if (order.order_kind !== "renew_cloud" || !String(order.price_id || "").startsWith("paypal:")) return;
+  requireRenewalEnvironment(order);
   if (!order.store_id || (order.stripe_payment_intent_id && order.stripe_payment_intent_id !== captureId) ||
       (sessionId && order.stripe_session_id !== sessionId)) throw new Error("Reversal order mismatch.");
   const currency = String(event.resource?.amount?.currency_code || "").toUpperCase();
