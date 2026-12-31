@@ -1,0 +1,64 @@
+name: Cloud renewal linkage verification
+
+on:
+  pull_request:
+    paths:
+      - 'app/history/**'
+      - 'app/renew-cloud/**'
+      - 'app/api/build-list/**'
+      - 'app/api/admin/business/**'
+      - 'app/api/admin/orders/**'
+      - 'app/api/cloud-renewal-status/**'
+      - 'app/api/merchant-cloud-renewal/**'
+      - 'app/api/paypal/**'
+      - 'components/admin/**'
+      - 'lib/payments/**'
+      - 'lib/paypal/**'
+      - 'lib/stripe/**'
+      - 'tests/**'
+      - 'supabase/**'
+      - '.github/workflows/cloud-renewal-linkage.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'app/history/**'
+      - 'app/renew-cloud/**'
+      - 'app/api/build-list/**'
+      - 'app/api/admin/business/**'
+      - 'app/api/admin/orders/**'
+      - 'app/api/cloud-renewal-status/**'
+      - 'app/api/merchant-cloud-renewal/**'
+      - 'app/api/paypal/**'
+      - 'components/admin/**'
+      - 'lib/payments/**'
+      - 'lib/paypal/**'
+      - 'lib/stripe/**'
+      - 'tests/**'
+      - 'supabase/**'
+      - '.github/workflows/cloud-renewal-linkage.yml'
+
+permissions:
+  contents: read
+jobs:
+  renewal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      WEB_SUPABASE_URL: http://127.0.0.1:54321
+      WEB_SUPABASE_PUBLISHABLE_KEY: fixture-publishable
+      NEXT_PUBLIC_WEB_SUPABASE_URL: http://127.0.0.1:54321
+      NEXT_PUBLIC_WEB_SUPABASE_PUBLISHABLE_KEY: fixture-publishable
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:unit
+      - run: npm run test:payments:sql
+      - run: npm run build
+      - run: npm run test:e2e -- --workers=2 tests/browser/cloud-renewal.spec.ts tests/browser/admin-payment-processing.spec.ts tests/browser/payment-policy.spec.ts tests/browser/payment-refund-flow.spec.ts tests/browser/renewal-plan-dashboard.spec.ts
+      - run: npm run test:integration -- --workers=1 tests/integration/build-history.spec.ts tests/integration/renewal-payment.spec.ts tests/integration/admin-renewal-actions.spec.ts tests/integration/renewal-plan-dashboard.spec.ts
