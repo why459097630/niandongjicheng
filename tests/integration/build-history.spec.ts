@@ -131,7 +131,7 @@ test("续期失败仅来自已付最终失败，旧未付款不阻塞入口且�
   await expect(page.getByText("internal unpaid note")).toHaveCount(0);
   await expect(page.getByRole("button", {name:"Renew cloud"})).toBeEnabled();
   // Refund completion is a terminal state; the earlier effective renewal remains visible.
-  await seed(request, { tables: { web_stripe_orders: [successful, unpaid, { ...failed, status: "refunded", refunded_at: now }] } });
+  await seed(request, { tables: { ...tables, web_stripe_orders: [successful, unpaid, { ...failed, status: "refunded", refunded_at: now }] } });
   await page.reload();
   await expect(page.getByText("Last renewal", { exact: true }).locator("..")).toContainText("90 days");
   await expect(page.getByText("Renewal failed", { exact: true })).toHaveCount(0);
