@@ -311,7 +311,7 @@ export async function GET(request: NextRequest) {
       if (storeIds.length > 0) {
         for (let offset = 0; ; offset += 500) {
           const { data, error } = await serviceSupabase.from("web_stripe_orders")
-            .select("id,store_id,order_kind,status,renew_id,paid_at,stripe_payment_intent_id,compensation_status,renewal_applied_at,refunded_at,refund_started_at,payment_reversed_at,unpaid_closed_at,amount_total,currency")
+            .select("id,store_id,order_kind,status,renew_id,paid_at,stripe_payment_intent_id,compensation_status,renewal_applied_at,refunded_at,refund_started_at,provider_refund_id,stripe_refund_id,payment_reversed_at,unpaid_closed_at,amount_total,currency")
             .eq("user_id", user.id).eq("order_kind", "renew_cloud")
             .in("store_id", storeIds).order("id").range(offset, offset + 499);
           if (error) {

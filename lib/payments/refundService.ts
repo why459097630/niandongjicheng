@@ -2,6 +2,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getOrderById, type StripeOrderRecord } from "@/lib/stripe/orders";
 import { getBuildRecordByRunId, insertOperationLog } from "@/lib/build/storage";
 import { appCloud, cloudRpc } from "@/lib/build/appCloud";
+import { isFinalPaidReview } from "@/lib/payments/renewalPresentation";
 import { canReplayRefund, canStartRefund, getPaymentProvider, getRefundOutcome, matchesFullRefund } from "@/lib/payments/orderSafety";
 import { readProviderRefund, submitProviderRefund, RefundReviewRequired, verifyPayPalRenewalCapture, readVerifiedPayPalRefund } from "@/lib/payments/refundProvider";
 
@@ -42,21 +43,19 @@ export async function startRefund(orderId: string, reason: string): Promise<Refu
   if (!order) return skipped("订单不存在。");
   if (order.status === "refunded") return { ok: true, status: "refunded" };
   if (order.status === "refund_pending") return reconcileRefund(orderId);
-  const appliedRenewal = order.order_kind === "renew_cloud" && order.status === "processed" &&
-    Boolean(order.paid_at && order.renewal_applied_at) && !order.refund_started_at &&
-    !order.provider_refund_id && !order.stripe_refund_id;
-  if (!reason.trim() || (!canStartRefund(order) && !appliedRenewal)) return skipped("此订单不允许发起退款，请先核对处理状态。");
+  if (!reason.trim() || !canStartRefund(order) ||
+      (order.order_kind === "renew_cloud" && !isFinalPaidReview(order))) return skipped("此订单不允许发起退款，请先核对处理状态。");
   if (!getPaymentProvider(order) || !order.stripe_payment_intent_id || !order.amount_total || !order.currency) {
     return skipped("缺少可核对的支付信息，请人工检查。");
   }
   const db = createAdminClient();
-  if (!appliedRenewal && await fulfillmentExists(order)) return skipped("订单权益已发放或任务已开始，请人工核对。");
+  if (await fulfillmentExists(order)) return skipped("订单权益已发放或任务已开始，请人工核对。");
   const { data, error } = await db.from("web_stripe_orders").update({
     status: "refund_pending", compensation_status: "refund_pending",
     refund_started_at: new Date().toISOString(), refund_reason: reason.trim().slice(0, 500),
     compensation_note: "Refund requested.", next_retry_at: null,
   }).eq("id", order.id).eq("updated_at", order.updated_at)
-    .in("status", appliedRenewal ? ["processed"] : ["failed", "manual_review_required"])
+    .in("status", ["failed", "manual_review_required"])
     .is("refund_started_at", null).is("provider_refund_id", null)
     .is("stripe_refund_id", null).is("build_started_at", null)
     .select("id").maybeSingle();

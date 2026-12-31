@@ -1,3 +1,4 @@
+import { isFinalPaidReview } from "@/lib/payments/renewalPresentation";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { provisionStore } from "@/lib/build/provisionStore";
 import { startPwaGeneration } from "@/lib/pwa/startPwaGeneration";
@@ -192,6 +193,8 @@ async function claimOrderForManualRetry(
     return null;
   }
 
+  if (order.order_kind === "renew_cloud" && !isFinalPaidReview(order)) return null;
+
   const nextManualRetryCount = Number(order.manual_retry_count || 0) + 1;
   const supabase = getServiceSupabase();
 
@@ -206,6 +209,7 @@ async function claimOrderForManualRetry(
       error: null,
     })
     .eq("id", order.id)
+    .eq("updated_at", order.updated_at)
     .in("status", ["failed", "manual_review_required"])
     .is("processed_at", null)
     .is("unpaid_closed_at", null)

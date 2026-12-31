@@ -11,6 +11,8 @@ export type RenewalOrderEvidence = {
   renewal_applied_at?: string | null;
   refunded_at?: string | null;
   refund_started_at?: string | null;
+  provider_refund_id?: string | null;
+  stripe_refund_id?: string | null;
   payment_reversed_at?: string | null;
   unpaid_closed_at?: string | null;
   amount_total?: number | null;
@@ -31,6 +33,13 @@ export type RenewalSummary<T extends RenewalOrderEvidence> = {
   effectiveOrders: T[];
 };
 
+export function isFinalPaidReview(order: Pick<RenewalOrderEvidence, "status" | "paid_at" | "stripe_payment_intent_id" | "compensation_status" | "refund_started_at" | "refunded_at" | "provider_refund_id" | "stripe_refund_id" | "payment_reversed_at">): boolean {
+  return Boolean(order.paid_at && order.stripe_payment_intent_id) &&
+    ["failed", "manual_review_required"].includes(order.status) &&
+    !["pending_retry", "retrying"].includes(order.compensation_status || "") &&
+    !order.refund_started_at && !order.refunded_at && !order.provider_refund_id && !order.stripe_refund_id && !order.payment_reversed_at;
+}
+
 export function renewalPresentation(order: RenewalOrderEvidence, receipt: RenewalReceiptEvidence | null, evidenceKnown: boolean): RenewalPresentation {
   if (["refunded", "payment_reversed"].includes(order.status) || order.refunded_at || order.payment_reversed_at ||
       (receipt?.order_id === order.id && receipt.store_id === order.store_id && receipt.reversed_at)) return "refunded";
@@ -40,7 +49,7 @@ export function renewalPresentation(order: RenewalOrderEvidence, receipt: Renewa
   if (order.renewal_applied_at || order.status === "processed") return "unknown";
   if (order.status === "refund_pending" || order.refund_started_at) return "processing";
   if (["pending_retry", "retrying"].includes(order.compensation_status || "")) return "processing";
-  if (["failed", "manual_review_required"].includes(order.status)) return "failed";
+  if (isFinalPaidReview(order)) return "failed";
   return "processing";
 }
 

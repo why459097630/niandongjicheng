@@ -88,7 +88,7 @@ export async function GET() {
         .select("id,user_id,run_id,event_name,occurred_at,metadata").in("event_name", ["builder_opened", "build_started"])
         .order("id").range(a, b)),
       readAll<Order>((a, b) => web.from("web_stripe_orders")
-        .select("id,user_id,store_id,order_kind,renew_id,status,amount_total,currency,paid_at,processed_at,created_at,stripe_payment_intent_id,compensation_status,renewal_applied_at,refunded_at,refund_started_at,payment_reversed_at,unpaid_closed_at")
+        .select("id,user_id,store_id,order_kind,renew_id,status,amount_total,currency,paid_at,processed_at,created_at,stripe_payment_intent_id,compensation_status,renewal_applied_at,refunded_at,refund_started_at,provider_refund_id,stripe_refund_id,payment_reversed_at,unpaid_closed_at")
         .eq("order_kind", "renew_cloud").order("id").range(a, b)),
       cloudResult,
     ]);

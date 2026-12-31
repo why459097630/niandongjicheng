@@ -134,10 +134,10 @@ test("筛选来源和支付日期，并显示订单编号及待确认日期", as
   await expect(page.getByText("系统订单 ID")).toBeVisible();
 });
 
-test("已续期订单仅在可安全撤销时显示退款", async ({ page }) => {
+test("已续期订单两个按钮均常显禁用", async ({ page }) => {
   await setup(page, { ...base, status: "processed", renewal_applied_at: "2026-12-01T10:00:00Z",
     fulfillment_state: "applied", reversal_eligible: true });
-  await expect(page.getByRole("button", { name: "申请退款" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "申请退款" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "手动续期" })).toBeDisabled();
 });
 

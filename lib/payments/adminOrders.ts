@@ -2,7 +2,9 @@ export const orderCategories = ["unfulfilled", "processing", "renewed", "refund_
 export type OrderCategory = typeof orderCategories[number];
 export type OrderFilter = OrderCategory | "all";
 
-export const visiblePaymentOrders = "paid_at.not.is.null,status.eq.payment_reversed,and(order_kind.eq.renew_cloud,status.eq.manual_review_required,unpaid_closed_at.not.is.null)";
+// Initial renewal processing is tracked in the database, but only completed
+// attempts (and already-visible manual processing) appear in the payment list.
+export const visiblePaymentOrders = "and(order_kind.neq.renew_cloud,or(paid_at.not.is.null,status.eq.payment_reversed)),and(order_kind.eq.renew_cloud,paid_at.not.is.null,stripe_payment_intent_id.not.is.null,or(status.in.(processed,refund_pending,refunded,payment_reversed),and(status.in.(failed,manual_review_required),or(compensation_status.is.null,compensation_status.not.in.(pending_retry,retrying))),and(status.eq.processing,manual_retry_count.gt.0)))";
 export const categoryQueries: Record<OrderFilter, string> = {
   all: visiblePaymentOrders,
   unfulfilled: "status.eq.manual_review_required,and(status.eq.failed,or(compensation_status.is.null,compensation_status.not.in.(pending_retry,retrying)))",

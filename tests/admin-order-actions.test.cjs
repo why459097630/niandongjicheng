@@ -15,8 +15,9 @@ function load(file, imports = {}) {
 }
 const orders = load("lib/payments/adminOrders.ts");
 const safety = load("lib/payments/orderSafety.ts");
+const policy = load("lib/payments/renewalPresentation.ts");
 const { getAdminOrderActions } = load("lib/payments/adminOrderActions.ts", {
-  "./adminOrders": orders, "./orderSafety": safety,
+  "./adminOrders": orders, "./orderSafety": safety, "./renewalPresentation": policy,
 });
 const base = {
   order_kind: "renew_cloud", status: "manual_review_required", paid_at: "2026-12-01T00:00:00Z",
@@ -29,14 +30,14 @@ const actions = overrides => {
 test("已付款且权益确认缺失时允许续期和退款", () => {
   assert.deepEqual(actions({}), [true, true, null]);
 });
-test("已发放只允许补写，已完成退款需具备安全撤销凭据", () => {
+test("已发放只允许补写，已完成手动操作不可点击", () => {
   assert.deepEqual(actions({ fulfillment_state: "applied", renewal_applied_at: "date" }), [false, false, "finalize"]);
-  assert.deepEqual(actions({ status: "processed", fulfillment_state: "applied", renewal_applied_at: "date", reversal_eligible: true }), [false, true, null]);
+  assert.deepEqual(actions({ status: "processed", fulfillment_state: "applied", renewal_applied_at: "date", reversal_eligible: true }), [false, false, null]);
   assert.deepEqual(actions({ status: "processed", fulfillment_state: "applied", renewal_applied_at: "date", reversal_eligible: false }), [false, false, null]);
 });
 test("未知权益、未付款、处理中及退款标记禁止重复操作", () => {
   for (const value of [{ fulfillment_state: "unknown" }, { fulfillment_state: "reversed" },
-    { paid_at: null }, { status: "processing" }, { status: "refund_pending" }, { status: "refunded" },
+    { paid_at: null }, { status: "processing" }, { status: "failed", compensation_status: "pending_retry" }, { status: "refund_pending" }, { status: "refunded" },
     { refund_started_at: "date" }, { provider_refund_id: "refund" }, { stripe_refund_id: "refund" }]) {
     assert.deepEqual(actions(value), [false, false, null]);
   }

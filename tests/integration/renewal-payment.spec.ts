@@ -637,8 +637,7 @@ test("长期未知支付释放占用，迟到付款只进入人工核对", async
   expect(current.cloud.ndjc_renewal_refund_guards).toHaveLength(1);
   await signIn(context, "admin");
   const review = await (await context.request.get("/api/admin/orders?status=unfulfilled")).json();
-  expect(review.items).toHaveLength(1);
-  expect(review.items[0].paid_at).toBeFalsy();
+  expect(review.items).toHaveLength(0);
   current.paypal["PAYPAL-1"] = { ...current.paypal["PAYPAL-1"], ...paidPaypal(orderId)["PAYPAL-1"] };
   await seed(request, { paypal: current.paypal });
   const event = { event_type: "PAYMENT.CAPTURE.COMPLETED", resource: { id: "CAPTURE-PAYPAL-1",
