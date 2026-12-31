@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { getOrderById } from "@/lib/stripe/orders";
-import { appCloud } from "@/lib/build/appCloud";
+import { readCheckoutState, readRenewalView } from "@/lib/payments/renewalCheckoutView";
 import { getPayPalCurrency, getPayPalRenewAmountCents } from "@/lib/paypal/pricing";
 import { getWebCloudRenewalStore } from "@/lib/paypal/webCloudRenewalStatus";
 
@@ -25,16 +25,15 @@ export async function GET(request: Request) {
       const order = await getOrderById(orderId);
       if (!order || order.user_id !== user.id || order.store_id !== storeId || order.order_kind !== "renew_cloud")
         return Response.json({ ok: false }, { status: 404, headers });
-      const { data: receipt, error } = await appCloud().from("cloud_renewal_applications")
-        .select("reversed_at").eq("order_id", orderId).eq("store_id", storeId).maybeSingle();
-      if (error) throw new Error("Unable to verify renewal.");
+      const checkoutState = await readCheckoutState(order);
       return Response.json({ ok: true, store, orderStatus: order.status,
-        fulfilled: order.status === "processed" && Boolean(receipt && !receipt.reversed_at) }, { headers });
+        fulfilled: order.status === "processed" && checkoutState === "processed", checkoutState }, { headers });
     }
     const periods = (["30d", "90d", "180d"] as const).map(id => ({
       id, days: Number(id.slice(0, -1)), amountCents: getPayPalRenewAmountCents(id),
     }));
-    return Response.json({ ok: true, store, periods, currency: getPayPalCurrency() }, { headers });
+    const renewal = await readRenewalView(storeId, user.id);
+    return Response.json({ ok: true, store, periods, currency: getPayPalCurrency(), renewal }, { headers });
   } catch {
     return Response.json({ ok: false, error: "Unable to verify cloud service." }, { status: 503, headers });
   }

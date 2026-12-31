@@ -668,3 +668,35 @@ test("不同 PayPal 环境不会互用 checkout 或向错误环境请求捕获",
   expect(current.tables.web_stripe_orders.find((o: any) => o.id !== orderId).payment_environment).toBe("sandbox");
   expect(current.cloud.stores[0].service_end_at).toBe(end);
 });
+
+test("Web 和 PWA 统一显示已付续期失败，旧未扣款关闭订单无异常", async ({ page, context, request }) => {
+  await setup(request);
+  const initial = await state(request);
+  const now = new Date().toISOString();
+  const closed = { id: orderId, user_id: ids.alice, order_kind: "renew_cloud", store_id: storeId,
+    renew_id: "30d", status: "manual_review_required", compensation_status: "manual_review_required",
+    unpaid_closed_at: now, unpaid_cloud_closed_at: now, paid_at: null, stripe_payment_intent_id: null,
+    capture_attempted_at: null, created_at: now, updated_at: now };
+  const failed = { ...closed, id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", unpaid_closed_at: null,
+    unpaid_cloud_closed_at: null, paid_at: now, stripe_payment_intent_id: "CAPTURE-B", capture_attempted_at: now };
+  await seed(request, { tables: { ...initial.tables, web_stripe_orders: [closed] },
+    cloud: { ...initial.cloud, store_memberships: [{ store_id: storeId, auth_user_id: ids.alice, is_active: true }] } });
+  await signIn(context, "alice");
+  const headers = { Authorization: "Bearer " + session("alice").access_token };
+  const post = (data: object) => request.post("/api/merchant-cloud-renewal", { data: { storeId, ...data }, headers });
+  const webQuote = () => context.request.get("/api/cloud-renewal-status?storeId=" + storeId);
+  expect(await (await post({ action:"status", orderId })).json()).toMatchObject({ checkoutState:"closed_unpaid" });
+  expect(await (await webQuote()).json()).toMatchObject({ renewal:{ renewalFailed:false, blockingOrder:null } });
+  expect(await (await post({ action:"quote" })).json()).toMatchObject({ renewal:{ renewalFailed:false, blockingOrder:null } });
+  await page.goto("/renew-cloud?storeId="+storeId);
+  await expect(page.getByRole("button",{name:/Confirm and pay/})).toBeEnabled();
+  await seed(request,{tables:{...initial.tables,web_stripe_orders:[closed,failed]}});
+  expect(await (await webQuote()).json()).toMatchObject({ renewal:{ renewalFailed:true, blockingOrder:{orderId:failed.id,checkoutState:"renewal_failed"} } });
+  expect(await (await post({ action:"quote" })).json()).toMatchObject({ renewal:{ renewalFailed:true, blockingOrder:{orderId:failed.id,checkoutState:"renewal_failed"} } });
+  await page.reload();
+  await expect(page.getByText(/Renewal failed. Please contact support/)).toBeVisible();
+  await expect(page.getByRole("button",{name:"Check payment",exact:true})).toBeDisabled();
+  await seed(request,{tables:{...initial.tables,web_stripe_orders:[closed,{...failed,status:"refunded",refunded_at:now}]}});
+  await page.getByRole("button",{name:"Check again"}).click();
+  await expect(page.getByRole("button",{name:/Confirm and pay/})).toBeEnabled();
+});

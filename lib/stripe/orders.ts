@@ -53,6 +53,7 @@ export type StripeOrderRecord = {
   payment_environment?: "sandbox" | "live" | null;
   checkout_completed_at: string | null;
   unpaid_closed_at?: string | null;
+  unpaid_cloud_closed_at?: string | null;
   payment_reversed_at?: string | null;
   provider_reversal_event_id?: string | null;
   reversal_cloud_synced_at?: string | null;

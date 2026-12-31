@@ -10,7 +10,7 @@ const RENEW_STORE_ID_STORAGE_KEY = "ndjc_renew_store_id";
 const RENEW_CLOUD_STATUS_STORAGE_KEY = "ndjc_renew_cloud_status";
 const RENEW_CLOUD_EXPIRES_AT_STORAGE_KEY = "ndjc_renew_cloud_expires_at";
 
-type RenewalQuote = { periods: Array<{ id: string; days: number; amountCents: number }>; currency: string };
+type RenewalQuote = { periods: Array<{ id: string; days: number; amountCents: number }>; currency: string; renewal?: { renewalFailed: boolean; blockingOrder: { orderId: string; checkoutState: string } | null } };
 type RenewalStore = { store_id: string; service_status: string; service_end_at: string | null; delete_at: string | null } & RenewalQuote;
 
 function quoteMoney(cents: number, currency: string) {
@@ -25,7 +25,7 @@ async function fetchRenewalStore(storeId: string, signal?: AbortSignal): Promise
   if (!Array.isArray(data.periods) || !["30d","90d","180d"].every(id =>
     data.periods.some((p: { id: string; amountCents: number }) => p.id === id && Number.isSafeInteger(p.amountCents) && p.amountCents > 0)) ||
     typeof data.currency !== "string") throw new Error("Renewal quote unavailable");
-  return { ...data.store, periods: data.periods, currency: data.currency };
+  return { ...data.store, periods: data.periods, currency: data.currency, renewal: data.renewal };
 }
 
 type RenewCloudBuildItem = {
@@ -387,6 +387,7 @@ useEffect(() => {
         if (!cancelled) {
           setIsVerifyingPayment(false);
           setIsRefreshingCloudStatus(false);
+          setStatusAttempt(n => n + 1);
         }
       }
     };
@@ -513,6 +514,8 @@ useEffect(() => {
     RENEW_OPTIONS.find((option) => option.id === selectedRenewId) ?? RENEW_OPTIONS[0];
   const renewDays = selectedRenewOption.days;
   const currentQuote = quote?.storeId === storeId ? quote.value : null;
+  const renewalBlocked = Boolean(currentQuote?.renewal?.blockingOrder);
+  const renewalFailed = Boolean(currentQuote?.renewal?.renewalFailed);
   const selectedPrice = currentQuote?.periods.find(p => p.id === selectedRenewId)?.amountCents;
   const renewPrice = selectedPrice && currentQuote ? quoteMoney(selectedPrice, currentQuote.currency) : "—";
   const now = Date.now();
@@ -911,7 +914,7 @@ useEffect(() => {
               </div>}
 
               <div className="text-center text-[12px] font-medium text-slate-500">
-                {canRenewCloud && (hasRenewSuccess
+                {canRenewCloud && !renewalBlocked && (hasRenewSuccess
                   ? "Need more time? You can renew again to extend your cloud service."
                   : "Keep your customer hub active")}
               </div>
@@ -920,11 +923,15 @@ useEffect(() => {
                 {!isPageReady ? "Checking cloud status…" : availability === "unavailable" ? "This cloud store can no longer be renewed." : !storeId ? "Select a customer hub from History to renew." : statusError || verified ? "Unable to verify cloud status." : "Checking cloud status…"}
                 {(statusError || (verified && availability === "unknown")) && <button type="button" className="ml-2 font-semibold underline" onClick={() => setStatusAttempt(n => n + 1)}>Retry</button>}
               </div>}
+              {renewalBlocked && <div role="status" className="text-sm leading-6 text-slate-600">
+                {renewalFailed ? <span className="text-red-600">Renewal failed. Please contact support via the website chat.</span> : "A previous renewal is being checked. Please check again before paying."}
+                <button type="button" className="ml-2 font-semibold underline" onClick={() => setStatusAttempt(n => n + 1)}>Check again</button>
+              </div>}
               {showRenewOptions && <button
                 type="button"
-                disabled={isSubmitting || isVerifyingPayment || isRefreshingCloudStatus || !canRenewCloud}
+                disabled={isSubmitting || isVerifyingPayment || isRefreshingCloudStatus || !canRenewCloud || renewalBlocked}
                 onClick={async () => {
-                  if (!canRenewCloud) {
+                  if (!canRenewCloud || renewalBlocked) {
                     setSubmitError("This cloud store is no longer renewable.");
                     return;
                   }
@@ -939,6 +946,10 @@ useEffect(() => {
                       setVerifiedStore(null);
                       setStatusError(true);
                       throw new Error("Unable to verify cloud status. Please retry.");
+                    }
+                    if (latest.renewal?.blockingOrder) {
+                      setQuote({ storeId, value: latest });
+                      return;
                     }
                     const latestPrice = latest.periods.find(p => p.id === selectedRenewId)?.amountCents;
                     if (latestPrice !== selectedPrice || latest.currency !== currentQuote?.currency) {
@@ -987,7 +998,7 @@ window.location.href = data.url;
                 <div className="absolute inset-0 bg-[linear-gradient(120deg,transparent_0%,rgba(255,255,255,0.16)_40%,transparent_72%)] opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
                 <div className="relative flex items-center justify-center gap-2">
                   <span className="text-[15px]">
-                    {!canRenewCloud
+                    {renewalBlocked ? "Check payment" : !canRenewCloud
                       ? statusError || verified ? "Verification required" : "Checking cloud status…"
                       : isVerifyingPayment
                         ? "Verifying payment..."
