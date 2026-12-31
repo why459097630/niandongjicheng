@@ -48,7 +48,7 @@ function matches(row, key, expression) {
   if (op === "is") return value === "null" ? actual == null : String(actual) === value;
   if (op === "not") {
     if (value === "is.null") return actual != null;
-    if (value.startsWith("in.")) return !matches(row,key,"in." + value.slice(4));
+    if (value.startsWith("in.")) return !matches(row,key,"in." + value.slice(3));
     return true;
   }
   if (op === "in") return value.slice(1, -1).split(",").map(x => x.replace(/^"|"$/g, "")).includes(String(actual));
