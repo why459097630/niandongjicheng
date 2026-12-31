@@ -62,3 +62,18 @@
 - [ ] GREEN: quote/status 由 Web 统一真实状态，PWA 本地 pending 仅恢复有效订单链接；终态清理、错误环境不可恢复旧链接；适配滚动发布与移动端；Web 续费同口径。
 - [ ] 测试两个仓库全链路：桌面/移动 Playwright，选择 30/90/180 套餐、未付款退出重进、支付成功到账、强制重试耗尽、Admin 手动续期或退款、History/商家记录 Last renewal、PWA 不同 origin 缓存不同仍一致、失败恢复、刷新、权限及重复请求。使用现有 fixture 和 isolated provider；禁止创建真实支付。PWA typecheck、validate、相关 integration 和 Playwright tests，通过后提交对应 main；完整 CI 的现存无关失败单列。
 - [ ] 最终验证 GitHub main 实际 SHA、Vercel 部署（仅只读）、两 Supabase schema 和 000001/000002 交易与云权益记录；测试结果区分 fixture Playwright 与真实 Sandbox/Live（未发生真实扣款不得声称真实支付通过）。将结果及手动验收步骤记录到计划。
+
+
+## 实施与验收记录（2026-12-31）
+- 第1轮 Web main `29cad957812b4d93e2c3248c4a1d537e296539d3`，CI [52974497333](https://github.com/why459097630/niandongjicheng/actions/runs/52974497333)：28 单元、23 支付 SQL、70 浏览器、70 集成，全部通过。完整 Web CI 仍是基线 98 通过、2 失败。
+- 第2轮 Web main `868a49f5235db1a3adf5e998d528c93ca109f7a9`，CI [52975230047](https://github.com/why459097630/niandongjicheng/actions/runs/52975230047)：29 单元、23 支付 SQL、70 浏览器、72 集成，全部通过。实际权限与退款/补发并发保护已保留。
+- 第3轮 Web main `22f79580e0b624825b11ff60856127c340f5f933`，CI [52975832712](https://github.com/why459097630/niandongjicheng/actions/runs/52975832712)：29 单元、24 支付 SQL、70 浏览器、74 集成，全部通过。生产 Web Supabase 已应用 `20261231135043_renewal_payment_environment`，核对 64 条订单原样保留，历史 environment 全部 NULL，RPC 仅 service_role 可执行。App Cloud schema 无需改动。未设置历史订单环境、未修改旧订单金额/权益、未发起真实付款或退款。
+- 实际数据库复核：store_000001 有 2 笔已退款、2 笔已关闭无付款证据的历史待审、1 笔取消；store_000002 有 1 笔取消未付款，两店未撤销续期凭据均为 0，均仍 active，云端到期 UTC 分别 2027-01-02 05:06:07 和 2027-01-10 02:46:02。界面应显示试用期，最近有效续期为 —，原支付诊断不面向用户显示。
+- 仍需实地验证：Sandbox Webhook 指向独立可达 HTTPS 的本地 Sandbox Web；Live Webhook 指向正式 Web。未获得可达 Sandbox 隧道前不宣称真实 Sandbox 回调已通过。两环境共用云端数据，不跨环境使用 PayPal 凭据。
+
+### 第4轮与验收
+- Web 业务版本 `2aa980d9adecce27c41fc82d8487632922d2e685`，CI [52976239051](https://github.com/why459097630/niandongjicheng/actions/runs/52976239051)：29 单元、24 支付 SQL、70 浏览器、76 集成，全部通过。包含 Web/PWA API 同口径、旧未付关闭、真实已付失败、退款清除后再次续费。
+- PWA main `e5ad5e41de2b81c8057c4016a5b96dbc3e0f6833`，CI [52976267025](https://github.com/why459097630/ndjc-pwa/actions/runs/52976267025)：typecheck、template validate、生产 build、9 项 integration、32 项 desktop/mobile Playwright 全通过。覆盖缓存价格、套餐/到期、归属校验、真实失败阻止重复付款、旧无扣款本地链接自动清理、无本地链接同样识别服务器已付失败。
+- 完整 CI 仍有基线缺陷：Web admin-chat-flow 桌面/移动两项失败；PWA acceptance-types 的 push-worker harness 声明缺失、tenant-catalog-images 的 HTMLElement 类型错误。按链路隔离要求未改这些无关文件。测试为隔离的模拟支付/数据库链路，不等同于真实 PayPal 扣款回调测试。
+- 验收：线上 History 检查 000001/000002 均不出现原待审或取消文案，下载/云续费入口可点，Last renewal 显示 —；Admin 商家记录试用及上次续期 —；Admin 支付处理不出现未付款旧条，已退款条人工按钮禁用。更新 PWA 后在 000001 云端续费打开并等待查询，旧未付链接自动清理，套餐可选；如仍有已确认付款待处理，界面提示且禁止重复支付。专用测试商户 Sandbox 支付成功、实际到期刷新、测试退款等按隔离环境验证，不在 Live 创建测试付款。
+- 生产 migration 编号已与仓库文件 `20261231135043_renewal_payment_environment.sql` 对齐；文件名校正后再次通过 CI [52976459006](https://github.com/why459097630/niandongjicheng/actions/runs/52976459006)，业务与 SQL 内容不变。测试通过的版本 `a6d28d20f6044c2f6752177f32c2d3ce0665a6a3`。
