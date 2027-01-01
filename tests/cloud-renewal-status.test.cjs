@@ -45,6 +45,23 @@ function route({
   vm.runInNewContext(helperSource, { module: helper, exports: helper.exports,
     require: name => { if (!(name in helperMocks)) throw new Error(name); return helperMocks[name]; } });
   mocks['@/lib/payments/renewalCheckoutView'] = helper.exports;
+  class RenewalRequestError extends Error {
+    constructor(status, message) { super(message); this.status = status; }
+  }
+  mocks['@/lib/paypal/cloudRenewalCheckout'] = { RenewalRequestError };
+  mocks['@/lib/paypal/cancelCloudRenewalCheckout'] = { cancelCloudRenewalCheckout: async () => {} };
+  mocks['@/lib/paypal/client'] = { getPayPalOrder: async () => { throw new Error('Unexpected PayPal call'); } };
+  mocks['@/lib/paypal/completeOrder'] = { completePayPalOrder: async () => {} };
+  mocks['@/lib/paypal/renewalEnvironment'] = { matchesRenewalEnvironment: () => true };
+  mocks['@/lib/payments/renewalPaymentRecovery'] = { closeCloudHold: async () => {} };
+  mocks['@/lib/payments/renewalPaymentState'] = { userCanCancelRenewal: () => false };
+  const statusSource = ts.transpileModule(fs.readFileSync('lib/paypal/cloudRenewalOrderStatus.ts', 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS }
+  }).outputText;
+  const statusModule = { exports: {} };
+  vm.runInNewContext(statusSource, { module: statusModule, exports: statusModule.exports,
+    require: name => { if (!(name in mocks)) throw new Error(name); return mocks[name]; } });
+  mocks['@/lib/paypal/cloudRenewalOrderStatus'] = statusModule.exports;
   vm.runInNewContext(source, { module: mod, exports: mod.exports, Response, URL,
     require: name => { if (!(name in mocks)) throw new Error(name); return mocks[name]; } });
   return { get: mod.exports.GET, calls: () => cloudCalls, receipts: () => receiptCalls };
