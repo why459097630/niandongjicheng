@@ -594,7 +594,7 @@ useEffect(() => {
           : "Unknown";
 
   const canRenewCloud = isPageReady && !statusError && Boolean(verified) && Boolean(currentQuote && selectedPrice) && Boolean(storeId) && (availability === "scheduled" || availability === "payment");
-  const showRenewOptions = !isPageReady || (Boolean(storeId) && availability !== "unavailable");
+  const showRenewOptions = !isPageReady || (Boolean(storeId) && (availability !== "unavailable" || renewalBlocked));
   const cachedExpiryMs = cloudExpiresAt ? Date.parse(cloudExpiresAt) : NaN;
   const hasCachedPreview = !verified && (cloudStatus === "active" || cloudStatus === "read_only") && Number.isFinite(cachedExpiryMs);
   const previewStart = canRenewCloud ? renewalStart : hasCachedPreview

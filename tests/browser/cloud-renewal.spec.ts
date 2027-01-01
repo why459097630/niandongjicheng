@@ -217,3 +217,22 @@ test("恢复原订单只打开可信 PayPal 地址，校验失败不创建新订
   await popup.close();
   expect(creates).toBe(0);
 });
+
+test("云端已不可续费时仍可关闭未付款订单", async ({ page }) => {
+  const current = store("deleted", Date.now() - day);
+  let canceled = false;
+  await page.route("**/api/cloud-renewal-status*", r => {
+    if (r.request().method() === "GET") return r.fulfill({ json: { ok: true, ...quote, store: current,
+      renewal: { renewalFailed: false, blockingOrder: canceled ? null :
+        { orderId: "existing", renewId: "30d", checkoutState: "checkout_created" } } } });
+    const body = r.request().postDataJSON();
+    if (body.action === "cancel") { canceled = true; return r.fulfill({ json: { ok: true, checkoutState: "closed_unpaid" } }); }
+    return r.fulfill({ json: { ok: true, checkoutState: "checkout_created",
+      approvalUrl: "https://www.sandbox.paypal.com/checkout/original" } });
+  });
+  await open(page);
+  await expect(page.getByRole("button", { name: "Resume PayPal" })).toBeDisabled();
+  await page.getByRole("button", { name: "Cancel order" }).click();
+  await expect(page.getByText("Checkout canceled.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Cancel order" })).toHaveCount(0);
+});
