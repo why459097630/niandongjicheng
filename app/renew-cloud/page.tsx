@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useWebCloudRenewalCheckout } from "@/lib/paypal/useWebCloudRenewalCheckout";
 import SiteHeader from "@/components/layout/SiteHeader";
 import { cloudDaysRemaining, estimateRenewalEnd, renewalAvailability } from "@/lib/paypal/cloudRenewalDomain";
 import { ArrowLeft, ArrowRight, CheckCircle2, Info } from "lucide-react";
@@ -10,7 +11,7 @@ const RENEW_STORE_ID_STORAGE_KEY = "ndjc_renew_store_id";
 const RENEW_CLOUD_STATUS_STORAGE_KEY = "ndjc_renew_cloud_status";
 const RENEW_CLOUD_EXPIRES_AT_STORAGE_KEY = "ndjc_renew_cloud_expires_at";
 
-type RenewalQuote = { periods: Array<{ id: string; days: number; amountCents: number }>; currency: string; renewal?: { renewalFailed: boolean; blockingOrder: { orderId: string; checkoutState: string } | null } };
+type RenewalQuote = { periods: Array<{ id: string; days: number; amountCents: number }>; currency: string; renewal?: { renewalFailed: boolean; blockingOrder: { orderId: string; checkoutState: string; renewId?: string | null } | null } };
 type RenewalStore = { store_id: string; service_status: string; service_end_at: string | null; delete_at: string | null } & RenewalQuote;
 
 function quoteMoney(cents: number, currency: string) {
@@ -143,12 +144,12 @@ useEffect(() => {
 useEffect(() => {
   if (!isPageReady || !storeId) return;
   const controller = new AbortController();
-  setVerifiedStore(null);
-  setStatusError(false);
+  setVerifiedStore(previous => previous?.storeId === storeId ? previous : null);
   void (async () => {
     try {
       const store = await fetchRenewalStore(storeId, controller.signal);
       if (controller.signal.aborted) return;
+      setStatusError(false);
       setVerifiedStore({ storeId, status: store.service_status, end: store.service_end_at, deletion: store.delete_at });
       setQuote({ storeId, value: store });
       const availability = renewalAvailability(store.service_status, store.service_end_at, store.delete_at, Date.now());
@@ -160,7 +161,8 @@ useEffect(() => {
   })();
   const onFocus = () => setStatusAttempt(n => n + 1);
   window.addEventListener("focus", onFocus);
-  return () => { controller.abort(); window.removeEventListener("focus", onFocus); };
+  window.addEventListener("pageshow", onFocus);
+  return () => { controller.abort(); window.removeEventListener("focus", onFocus); window.removeEventListener("pageshow", onFocus); };
 }, [isPageReady, storeId, statusAttempt, hasRenewSuccess]);
 
 useEffect(() => {
@@ -514,7 +516,15 @@ useEffect(() => {
     RENEW_OPTIONS.find((option) => option.id === selectedRenewId) ?? RENEW_OPTIONS[0];
   const renewDays = selectedRenewOption.days;
   const currentQuote = quote?.storeId === storeId ? quote.value : null;
-  const renewalBlocked = Boolean(currentQuote?.renewal?.blockingOrder);
+  const blockingOrder = currentQuote?.renewal?.blockingOrder || null;
+  const renewalBlocked = Boolean(blockingOrder);
+  const pendingCheckout = blockingOrder?.checkoutState === "checkout_created";
+  const refreshCheckout = useCallback(() => setStatusAttempt(n => n + 1), []);
+  const checkout = useWebCloudRenewalCheckout(storeId, blockingOrder, statusAttempt, refreshCheckout);
+  useEffect(() => {
+    const id = blockingOrder?.renewId;
+    if (pendingCheckout && (id === "30d" || id === "90d" || id === "180d")) setSelectedRenewId(id);
+  }, [pendingCheckout, blockingOrder?.renewId]);
   const renewalFailed = Boolean(currentQuote?.renewal?.renewalFailed);
   const selectedPrice = currentQuote?.periods.find(p => p.id === selectedRenewId)?.amountCents;
   const renewPrice = selectedPrice && currentQuote ? quoteMoney(selectedPrice, currentQuote.currency) : "—";
@@ -867,6 +877,8 @@ useEffect(() => {
                     <button
                       key={option.id}
                       type="button"
+                      disabled={renewalBlocked || isSubmitting || isVerifyingPayment || checkout.canceling}
+                      aria-pressed={isSelected}
                       onClick={() => setSelectedRenewId(option.id)}
                       className={`rounded-[20px] border px-4 py-3.5 text-left transition-all md:rounded-[22px] md:px-5 md:py-4 ${
                         isSelected
@@ -924,18 +936,25 @@ useEffect(() => {
                 {(statusError || (verified && availability === "unknown")) && <button type="button" className="ml-2 font-semibold underline" onClick={() => setStatusAttempt(n => n + 1)}>Retry</button>}
               </div>}
               {renewalBlocked && <div role="status" className="text-sm leading-6 text-slate-600">
-                {renewalFailed ? <span className="text-red-600">Renewal failed. Please contact support via the website chat.</span> : "A previous renewal is being checked. Please check again before paying."}
-                <button type="button" className="ml-2 font-semibold underline" onClick={() => setStatusAttempt(n => n + 1)}>Check again</button>
+                {pendingCheckout && checkout.url ? "To change your plan, cancel this order first." :
+                  renewalFailed ? <span className="text-red-600">Renewal failed. Please contact support via the website chat.</span> :
+                    "A previous renewal is being checked. Please check again before paying."}
+                {(!pendingCheckout || !checkout.url) && <button type="button" className="ml-2 font-semibold underline" onClick={refreshCheckout}>Check again</button>}
               </div>}
-              {showRenewOptions && <button
+              {showRenewOptions && <div className="space-y-4">
+              <button
                 type="button"
-                disabled={isSubmitting || isVerifyingPayment || isRefreshingCloudStatus || !canRenewCloud || renewalBlocked}
+                disabled={isSubmitting || isVerifyingPayment || isRefreshingCloudStatus || checkout.canceling || !canRenewCloud || (renewalBlocked && !checkout.url)}
                 onClick={async () => {
+                  if (checkout.url) { checkout.resume(); return; }
                   if (!canRenewCloud || renewalBlocked) {
                     setSubmitError("This cloud store is no longer renewable.");
                     return;
                   }
 
+                  const paymentWindow = window.open("about:blank", "_blank");
+                  if (paymentWindow) paymentWindow.opener = null;
+                  let handedOff = false;
                   try {
                     setIsSubmitting(true);
                     setSubmitError("");
@@ -986,10 +1005,14 @@ if (!response.ok || !data?.ok || !data?.url) {
   throw new Error(data?.error || "Failed to create PayPal renewal order.");
 }
 
-window.location.href = data.url;
+                    if (paymentWindow) paymentWindow.location.href = data.url;
+                    else window.location.href = data.url;
+                    handedOff = true;
+                    setStatusAttempt(n => n + 1);
                   } catch (error) {
                     setSubmitError(error instanceof Error ? error.message : "Failed to renew cloud access.");
                   } finally {
+                    if (!handedOff) paymentWindow?.close();
                     setIsSubmitting(false);
                   }
                 }}
@@ -998,7 +1021,7 @@ window.location.href = data.url;
                 <div className="absolute inset-0 bg-[linear-gradient(120deg,transparent_0%,rgba(255,255,255,0.16)_40%,transparent_72%)] opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
                 <div className="relative flex items-center justify-center gap-2">
                   <span className="text-[15px]">
-                    {renewalBlocked ? "Check payment" : !canRenewCloud
+                    {pendingCheckout && checkout.url ? "Resume PayPal" : renewalBlocked ? "Check payment" : !canRenewCloud
                       ? statusError || verified ? "Verification required" : "Checking cloud status…"
                       : isVerifyingPayment
                         ? "Verifying payment..."
@@ -1006,13 +1029,18 @@ window.location.href = data.url;
                           ? "Refreshing cloud status..."
                           : isSubmitting
                             ? "Redirecting to PayPal..."
-                            : hasRenewSuccess
-                              ? `Extend again for ${renewPrice}`
-                              : `Confirm and pay ${renewPrice}`}
+                            : `Continue with PayPal · ${renewPrice}`}
                   </span>
                   <ArrowRight className="h-[15px] w-[15px] text-white/80 transition-transform duration-300 group-hover:translate-x-0.5" />
                 </div>
-              </button>}
+              </button>
+                <button type="button" onClick={checkout.cancel}
+                  disabled={!checkout.url || checkout.canceling || isSubmitting || isVerifyingPayment}
+                  className="flex w-full items-center justify-center rounded-[20px] border border-slate-200 bg-white px-5 py-3 text-sm font-medium text-[#475569] transition hover:border-indigo-300 hover:text-indigo-600 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 disabled:hover:border-slate-200 disabled:hover:text-slate-400">
+                  {checkout.canceling ? "Canceling order…" : "Cancel order"}
+                </button>
+              </div>}
+              {checkout.feedback && <div role="status" className={checkout.feedback.error ? "text-sm text-red-600" : "text-sm text-slate-600"}>{checkout.feedback.text}</div>}
 
               <div className="space-y-2 break-words text-center text-[12px] leading-5 text-slate-500">
                 <div>

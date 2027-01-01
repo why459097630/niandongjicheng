@@ -23,7 +23,7 @@ test("未到期显示起算日期并随周期变化", async ({ page }) => {
   const before = await expiry.textContent();
   await page.getByRole("button", { name: /30 days renewal/ }).click();
   await expect(expiry).not.toHaveText(before || "");
-  await expect(page.getByRole("button", { name: /Confirm and pay/ })).toBeEnabled();
+  await expect(page.getByRole("button", { name: /Continue with PayPal/ })).toBeEnabled();
 });
 
 test("已到期显示付款确认起算", async ({ page }) => {
@@ -31,7 +31,7 @@ test("已到期显示付款确认起算", async ({ page }) => {
   await page.route("**/api/cloud-renewal-status?*", r => r.fulfill({ json: { ok: true, ...quote, store: current } }));
   await open(page);
   await expect(page.getByText("Upon payment confirmation", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Confirm and pay/ })).toBeEnabled();
+  await expect(page.getByRole("button", { name: /Continue with PayPal/ })).toBeEnabled();
 });
 
 for (const mode of ["deleted", "deadline"]) {
@@ -42,7 +42,7 @@ for (const mode of ["deleted", "deadline"]) {
     await expect(page.getByText("This cloud store can no longer be renewed.")).toBeVisible();
     await expect(page.getByRole("button", { name: /30 days renewal/ })).toHaveCount(0);
     await expect(page.getByText("Estimated new expiry", { exact: true })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /Confirm and pay/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Continue with PayPal/ })).toHaveCount(0);
   });
 }
 
@@ -54,7 +54,7 @@ test("状态获取失败后可重试", async ({ page }) => {
   await open(page);
   await expect(page.getByText("Unable to verify cloud status.")).toBeVisible();
   await page.getByRole("button", { name: "Retry" }).click();
-  await expect(page.getByRole("button", { name: /Confirm and pay/ })).toBeEnabled();
+  await expect(page.getByRole("button", { name: /Continue with PayPal/ })).toBeEnabled();
 });
 
 test("付款前状态变为已删除时不创建订单", async ({ page }) => {
@@ -64,7 +64,7 @@ test("付款前状态变为已删除时不创建订单", async ({ page }) => {
     store: ++calls === 1 ? store("active", Date.now() + day) : store("deleted", Date.now() - day) } }));
   await page.route("**/api/paypal/create-renew-order", r => { orders++; return r.fulfill({ json: { ok: false } }); });
   await open(page);
-  await page.getByRole("button", { name: /Confirm and pay/ }).click();
+  await page.getByRole("button", { name: /Continue with PayPal/ }).click();
   await expect(page.getByText("This cloud store can no longer be renewed.")).toBeVisible();
   expect(orders).toBe(0);
 });
@@ -72,7 +72,7 @@ test("付款前状态变为已删除时不创建订单", async ({ page }) => {
 test("缺少商户时提示从历史记录选择", async ({ page }) => {
   await page.goto("/renew-cloud");
   await expect(page.getByText("Select a customer hub from History to renew.")).toBeVisible();
-  await expect(page.getByRole("button", { name: /Confirm and pay/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Continue with PayPal/ })).toHaveCount(0);
 });
 
 test("状态确认后按所选周期创建订单", async ({ page }) => {
@@ -89,7 +89,7 @@ test("状态确认后按所选周期创建订单", async ({ page }) => {
   });
   await open(page);
   await page.getByRole("button", { name: /90 days renewal/ }).click();
-  await page.getByRole("button", { name: /Confirm and pay/ }).click();
+  await page.getByRole("button", { name: /Continue with PayPal/ }).click();
   await expect(page.getByText("Payment already in progress.")).toBeVisible();
   expect(statusCalls).toBeGreaterThanOrEqual(2);
   expect(order).toEqual({ storeId: id, renewId: "90d", expectedAmount: 13900, expectedCurrency: "USD" });
@@ -114,8 +114,77 @@ test("报价变化时更新金额并要求重新确认", async ({ page }) => {
   } }));
   await page.route("**/api/paypal/create-renew-order", r => { orders++; return r.fulfill({ status: 409, json: { ok: false } }); });
   await open(page);
-  await page.getByRole("button", { name: /Confirm and pay/ }).click();
+  await page.getByRole("button", { name: /Continue with PayPal/ }).click();
   await expect(page.getByText("Prices changed. Review the updated price before continuing.")).toBeVisible();
-  await expect(page.getByRole("button", { name: /Confirm and pay/ })).toContainText("$279.00");
+  await expect(page.getByRole("button", { name: /Continue with PayPal/ })).toContainText("$279.00");
   expect(orders).toBe(0);
+});
+
+test("创建后冻结套餐，取消后可更换套餐并创建新订单", async ({ page, context }) => {
+  const current = store("active", Date.now() + 10 * day);
+  let block: { orderId: string; renewId: string; checkoutState: string } | null = null;
+  let created = 0;
+  let cancels = 0;
+  const approvalUrl = "https://www.sandbox.paypal.com/checkout/123";
+  await context.route("https://www.sandbox.paypal.com/**", r => r.fulfill({ contentType: "text/html", body: "<h1>PayPal</h1>" }));
+  await page.route("**/api/cloud-renewal-status*", r => {
+    if (r.request().method() === "GET") return r.fulfill({ json: { ok: true, ...quote, store: current,
+      renewal: { renewalFailed: false, blockingOrder: block } } });
+    const body = r.request().postDataJSON();
+    if (body.action === "cancel") { cancels++; block = null; return r.fulfill({ json: { ok: true, checkoutState: "closed_unpaid" } }); }
+    return r.fulfill({ json: { ok: true, checkoutState: "checkout_created", approvalUrl } });
+  });
+  await page.route("**/api/paypal/create-renew-order", r => {
+    const body = r.request().postDataJSON(); created++;
+    block = { orderId: String(created), renewId: body.renewId, checkoutState: "checkout_created" };
+    return r.fulfill({ json: { ok: true, url: approvalUrl } });
+  });
+  await open(page);
+  const cancel = page.getByRole("button", { name: "Cancel order" });
+  await expect(cancel).toBeDisabled();
+  await page.getByRole("button", { name: /30 days renewal/ }).click();
+  const popupPromise = page.waitForEvent("popup");
+  await page.getByRole("button", { name: /Continue with PayPal/ }).click();
+  const popup = await popupPromise;
+  await expect(popup.getByRole("heading", { name: "PayPal" })).toBeVisible();
+  await popup.close();
+  await expect(page.getByRole("button", { name: "Resume PayPal" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: /90 days renewal/ })).toBeDisabled();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Resume PayPal" })).toBeEnabled();
+  await cancel.click();
+  await expect(page.getByText("Checkout canceled.")).toBeVisible();
+  await expect(cancel).toBeDisabled();
+  await page.getByRole("button", { name: /90 days renewal/ }).click();
+  const nextPopup = page.waitForEvent("popup");
+  await page.getByRole("button", { name: /Continue with PayPal/ }).click();
+  await (await nextPopup).close();
+  expect(created).toBe(2);
+  expect(cancels).toBe(1);
+});
+
+test("取消失败保留原订单，付款处理中禁止取消", async ({ page }) => {
+  const current = store("active", Date.now() + 10 * day);
+  let processing = false;
+  let creates = 0;
+  const block = { orderId: "one", renewId: "90d", checkoutState: "checkout_created" };
+  await page.route("**/api/cloud-renewal-status*", r => {
+    if (r.request().method() === "GET") return r.fulfill({ json: { ok: true, ...quote, store: current,
+      renewal: { renewalFailed: false, blockingOrder: block } } });
+    const body = r.request().postDataJSON();
+    if (body.action === "cancel") return r.fulfill({ status: 409, json: { ok: false, error: "Payment changed." } });
+    return r.fulfill({ json: { ok: true, checkoutState: processing ? "processing" : "checkout_created",
+      approvalUrl: "https://www.sandbox.paypal.com/checkout/123" } });
+  });
+  await page.route("**/api/paypal/create-renew-order", r => { creates++; return r.fulfill({ json: { ok: false } }); });
+  await open(page);
+  const cancel = page.getByRole("button", { name: "Cancel order" });
+  await expect(cancel).toBeEnabled();
+  await cancel.click();
+  await expect(page.getByText("Payment changed.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /30 days renewal/ })).toBeDisabled();
+  processing = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(cancel).toBeDisabled();
+  expect(creates).toBe(0);
 });

@@ -19,3 +19,11 @@ export function cloudDaysRemaining(end: string | null | undefined, now: number):
   if (!Number.isFinite(parsed)) return null
   return Math.max(0, Math.ceil((parsed - now) / 86400000))
 }
+
+export function isPayPalApprovalUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password &&
+      (url.hostname === "paypal.com" || url.hostname.endsWith(".paypal.com"));
+  } catch { return false; }
+}

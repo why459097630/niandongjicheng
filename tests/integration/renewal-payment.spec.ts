@@ -24,10 +24,13 @@ test.beforeEach(async ({ request }) => reset(request));
 test("续费从页面付款返回，权益只延长一次且订单归属受保护", async ({ page, context, request }) => {
   await setup(request);
   await signIn(context, "alice");
-  await page.route("https://paypal.example.test/**", route => route.fulfill({ status: 200, contentType: "text/html", body: "<h1>PayPal approval</h1>" }));
+  await context.route("https://paypal.example.test/**", route => route.fulfill({ status: 200, contentType: "text/html", body: "<h1>PayPal approval</h1>" }));
   await page.goto("/renew-cloud?storeId=" + storeId + "&appName=Alice%20Shop&renewId=30d");
-  await page.getByRole("button", { name: /Confirm and pay/ }).click();
-  await expect(page.getByRole("heading", { name: "PayPal approval" })).toBeVisible();
+  const popupPromise = page.waitForEvent("popup");
+  await page.getByRole("button", { name: /Continue with PayPal/ }).click();
+  const popup = await popupPromise;
+  await expect(popup.getByRole("heading", { name: "PayPal approval" })).toBeVisible();
+  await popup.close();
   let s = await state(request);
   const paypal = s.paypal["PAYPAL-1"];
   expect(paypal.purchase_units[0].amount).toEqual({ currency_code: "USD", value: "49.00" });
@@ -689,7 +692,7 @@ test("Web 和 PWA 统一显示已付续期失败，旧未扣款关闭订单无�
   expect(await (await webQuote()).json()).toMatchObject({ renewal:{ renewalFailed:false, blockingOrder:null } });
   expect(await (await post({ action:"quote" })).json()).toMatchObject({ renewal:{ renewalFailed:false, blockingOrder:null } });
   await page.goto("/renew-cloud?storeId="+storeId);
-  await expect(page.getByRole("button",{name:/Confirm and pay/})).toBeEnabled();
+  await expect(page.getByRole("button",{name:/Continue with PayPal/})).toBeEnabled();
   await seed(request,{tables:{...initial.tables,web_stripe_orders:[closed,failed]}});
   expect(await (await webQuote()).json()).toMatchObject({ renewal:{ renewalFailed:true, blockingOrder:{orderId:failed.id,checkoutState:"renewal_failed"} } });
   expect(await (await post({ action:"quote" })).json()).toMatchObject({ renewal:{ renewalFailed:true, blockingOrder:{orderId:failed.id,checkoutState:"renewal_failed"} } });
@@ -698,7 +701,7 @@ test("Web 和 PWA 统一显示已付续期失败，旧未扣款关闭订单无�
   await expect(page.getByRole("button",{name:"Check payment",exact:true})).toBeDisabled();
   await seed(request,{tables:{...initial.tables,web_stripe_orders:[closed,{...failed,status:"refunded",refunded_at:now}]}});
   await page.getByRole("button",{name:"Check again"}).click();
-  await expect(page.getByRole("button",{name:/Confirm and pay/})).toBeEnabled();
+  await expect(page.getByRole("button",{name:/Continue with PayPal/})).toBeEnabled();
 });
 
 test("PWA 取消未批准续费后可选择新套餐，已批准或越权订单不可取消", async ({ request }) => {
