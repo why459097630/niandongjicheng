@@ -39,7 +39,7 @@ export async function POST(request: Request) {
       const periods = (["30d", "90d", "180d"] as const).map(id => ({
         id, days: Number(id.slice(0, -1)), amountCents: getPayPalRenewAmountCents(id),
       }));
-      return json({ ok: true, store, periods, currency: getPayPalCurrency(), renewal: await readRenewalView(storeId, userId) });
+      return json({ ok: true, store, periods, currency: getPayPalCurrency(), renewal: await readRenewalView(storeId, userId, true) });
     }
     if (body.action === "cancel") {
       if (typeof body.orderId !== "string" || !body.orderId) throw new RenewalRequestError(400, "Order ID required.");

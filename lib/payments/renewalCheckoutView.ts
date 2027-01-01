@@ -26,7 +26,7 @@ export async function readCheckoutState(order: StripeOrderRecord) {
   if (error) throw new Error("Unable to verify renewal.");
   return checkoutState(order, data as RenewalReceiptEvidence | null);
 }
-export async function readRenewalView(storeId: string, userId: string) {
+export async function readRenewalView(storeId: string, userId: string, includeUnpaidCheckout = false) {
   const db = createAdminClient();
   const cloud = appCloud();
   const orders: StripeOrderRecord[] = [], receipts: RenewalReceiptEvidence[] = [];
@@ -50,7 +50,7 @@ export async function readRenewalView(storeId: string, userId: string) {
   const receiptMap = new Map(receipts.map(r=>[r.order_id,r]));
   const blocking = orders.filter(o=>Boolean(o.paid_at) && ["paid","processing","failed","manual_review_required","refund_pending"].includes(o.status))
     .sort((a,b)=>Date.parse(b.paid_at || "")-Date.parse(a.paid_at || ""))[0];
-  const checkout = orders.find(o => o.status === "checkout_created" && o.stripe_session_id && matchesRenewalEnvironment(o));
+  const checkout = includeUnpaidCheckout ? orders.find(o => o.status === "checkout_created" && o.stripe_session_id && matchesRenewalEnvironment(o)) : undefined;
   const active = blocking || checkout;
   return { lastRenewal: summary?.lastRenewal || null, renewalFailed: summary?.renewalFailed || false,
     blockingOrder: active ? { orderId: active.id, renewId: active.renew_id, checkoutState: checkoutState(active,receiptMap.get(active.id)||null) } : null };
