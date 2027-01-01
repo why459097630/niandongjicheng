@@ -53,7 +53,7 @@ test("Admin 手动续期确认后完成并防止重复发放", async ({ page, co
   expect(await (await response).json()).toMatchObject({ ok: true, status: "processed" });
   await expect(page.getByRole("status").filter({ hasText: "订单处理完成" })).toBeVisible();
   await expect(renew).toBeDisabled();
-  await expect(page.getByRole("button", { name: "申请退款" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "申请退款" })).toBeEnabled();
   const completed = await state(request);
   expect(completed.tables.web_stripe_orders[0].status).toBe("processed");
   expect(Date.parse(completed.cloud.stores[0].service_end_at) - Date.parse(originalEnd)).toBe(30 * 86400000);
@@ -114,4 +114,30 @@ test("自动续期流程未结束不展示支付条且禁止人工操作", async
   const unchanged = await state(request);
   expect(unchanged.tables.web_stripe_orders[0].compensation_status).toBe("pending_retry");
   expect(unchanged.cloud.stores[0].service_end_at).toBe(originalEnd);
+});
+
+test("已续期订单退款后恢复原到期日，重复提交不重复退款", async ({ page, context, request }) => {
+  const orderId = await paidUnfulfilled(request, context);
+  const retry = await context.request.post("/api/admin/orders/retry", { data: { orderId } });
+  expect(retry.ok()).toBeTruthy();
+  const before = await state(request);
+  expect(before.tables.web_stripe_orders[0].status).toBe("processed");
+  expect(Date.parse(before.cloud.stores[0].service_end_at) - Date.parse(originalEnd)).toBe(30 * 86400000);
+  await page.goto("/admin");
+  await page.getByRole("button", { name: "支付处理" }).click();
+  const refund = page.getByRole("button", { name: "申请退款" });
+  await expect(refund).toBeEnabled();
+  await refund.click();
+  await page.getByRole("textbox", { name: "退款原因" }).fill("Duplicate payment");
+  const response = page.waitForResponse(r => r.url().endsWith("/api/admin/orders/refund") && r.request().method() === "POST");
+  await page.getByRole("button", { name: "确认退款" }).click();
+  expect(await (await response).json()).toMatchObject({ ok: true, status: "refunded" });
+  await expect(refund).toBeDisabled();
+  await expect(page.getByRole("button", { name: "手动续期" })).toBeDisabled();
+  const after = await state(request);
+  expect(after.cloud.stores[0].service_end_at).toBe(originalEnd);
+  expect(after.cloud.cloud_renewal_applications[0].reversed_at).toBeTruthy();
+  expect(Object.keys(after.refunds)).toHaveLength(1);
+  await context.request.post("/api/admin/orders/refund", { data: { orderId, action: "start", reason: "Duplicate payment" } });
+  expect(Object.keys((await state(request)).refunds)).toHaveLength(1);
 });

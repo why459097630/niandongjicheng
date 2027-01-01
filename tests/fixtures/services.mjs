@@ -235,6 +235,7 @@ function rpc(cloud, name, args) {
           Date.parse(r.applied_at) >= Date.parse(receipt.applied_at))) return "review";
     const store = table(true,"stores").find(s => s.store_id === storeId);
     if (store?.service_end_at !== receipt.service_end_at) return "review";
+    rpc(true,"ndjc_lock_renewal_refund",args);
     rpc(true,"ndjc_complete_renewal_refund",args);
     return "reversed";
   }
@@ -247,13 +248,19 @@ function rpc(cloud, name, args) {
     return null;
   }
   if (name === "ndjc_prepare_renewal_refund" || name === "ndjc_finish_renewal_refund") return true;
+  if (name === "ndjc_plan_renewal_refund") return {};
   if (name === "ndjc_lock_renewal_refund") {
-    const key = args.p_order_id;
+    const key = args.p_order_id, storeId = args.p_store_id;
     const receipt = table(true, "cloud_renewal_applications").find(r => r.order_id === key);
-    if (receipt && !receipt.reversed_at && (!receipt.renewal_start_at || Date.parse(receipt.renewal_start_at) <= Date.now()))
-      throw Error("Renewal requires manual review");
+    const locks = table(true, "ndjc_renewal_reversal_locks");
+    if (receipt && receipt.store_id !== storeId) throw Error("Order mismatch");
+    if (locks.some(l => l.store_id === storeId && l.order_id !== key)) throw Error("Another refund is in progress");
+    if (receipt && !receipt.reversed_at && (!receipt.renewal_start_at || !receipt.previous_status))
+      throw Error("Renewal requires review");
     const guards = table(true, "ndjc_renewal_refund_guards");
-    if (!guards.some(g => g.order_id === key)) guards.push({ order_id: key, store_id: args.p_store_id });
+    if (!guards.some(g => g.order_id === key)) guards.push({ order_id: key, store_id: storeId });
+    if (receipt && !receipt.reversed_at && !locks.some(l => l.order_id === key))
+      locks.push({ order_id: key, store_id: storeId });
     return true;
   }
   if (name === "ndjc_complete_renewal_refund") {
@@ -262,10 +269,13 @@ function rpc(cloud, name, args) {
     const receipt = table(true, "cloud_renewal_applications").find(r => r.order_id === args.p_order_id);
     if (receipt && !receipt.reversed_at) {
       const store = table(true, "stores").find(s => s.store_id === args.p_store_id);
+      if (!table(true, "ndjc_renewal_reversal_locks").some(l => l.order_id === args.p_order_id) ||
+          store.service_end_at !== receipt.service_end_at) throw Error("Fixture renewal chain requires review");
       Object.assign(store, { service_end_at: receipt.previous_service_end_at, delete_at: receipt.previous_delete_at,
         service_status: receipt.previous_status, is_write_allowed: receipt.previous_write_allowed });
       receipt.reversed_at = nowIso;
     }
+    state.cloud.ndjc_renewal_reversal_locks = table(true, "ndjc_renewal_reversal_locks").filter(l => l.order_id !== args.p_order_id);
     return true;
   }
   if (name === "apply_cloud_renewal") {

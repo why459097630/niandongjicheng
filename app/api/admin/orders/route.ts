@@ -71,7 +71,7 @@ export async function GET(request: NextRequest) {
       try {
         const cloud = appCloud();
         const [r, p, s, a, h, c, l] = await Promise.all([
-          ids.length ? cloud.from("cloud_renewal_applications").select("order_id,store_id,service_end_at,renewal_start_at,reversed_at,previous_status,previous_write_allowed,applied_at").in("order_id", ids) : Promise.resolve({ data: [], error: null }),
+          ids.length ? cloud.from("cloud_renewal_applications").select("order_id,store_id,renew_id,service_end_at,renewal_start_at,reversed_at,previous_status,previous_write_allowed,applied_at").in("order_id", ids) : Promise.resolve({ data: [], error: null }),
           storeIds.length ? cloud.from("store_pwa_profiles").select("store_id,app_name").in("store_id", storeIds) : Promise.resolve({ data: [], error: null }),
           storeIds.length ? cloud.from("stores").select("store_id,service_end_at").in("store_id", storeIds) : Promise.resolve({ data: [], error: null }),
           storeIds.length ? cloud.from("cloud_renewal_applications").select("order_id,store_id,applied_at,reversed_at", { count: "exact" }).in("store_id", storeIds) : Promise.resolve({ data: [], error: null, count: 0 }),
@@ -99,7 +99,7 @@ export async function GET(request: NextRequest) {
         fulfillment_state: o.order_kind === "renew_cloud" ? state : undefined,
         renewal_start_at: start, renewal_end_at: r?.service_end_at || null,
         reversal_eligible: Boolean(evidenceComplete && state === "applied" && recordedStart &&
-          r?.previous_status && r?.previous_write_allowed !== null && r?.previous_write_allowed !== undefined &&
+          r?.store_id === o.store_id && r?.renew_id === o.renew_id && r?.previous_status && r?.previous_write_allowed !== null && r?.previous_write_allowed !== undefined &&
           store?.service_end_at && o.store_id && !heldStores.has(o.store_id)) };
     });
     const stats = Object.fromEntries(orderCategories.map((category, i) => [category, counts[i].count || 0]));
