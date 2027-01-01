@@ -10,7 +10,7 @@ import { getPayPalOrderPrice } from "@/lib/paypal/orderPrice";
 const minute = 60000;
 const iso = (time: number) => new Date(time).toISOString();
 
-async function closeCloudHold(orderId: string, storeId: string) {
+export async function closeCloudHold(orderId: string, storeId: string) {
   await cloudRpc("ndjc_close_unpaid_renewal", { p_order_id: orderId, p_store_id: storeId });
   const { error } = await createAdminClient().from("web_stripe_orders")
     .update({ unpaid_cloud_closed_at: iso(Date.now()) }).eq("id", orderId).not("unpaid_closed_at", "is", null);

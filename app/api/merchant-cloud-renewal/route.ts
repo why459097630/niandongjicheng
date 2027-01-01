@@ -2,6 +2,7 @@ import { authorizeMerchantRenewal, checkMerchantRenewalReadiness } from "@/lib/p
 import { createCloudRenewalCheckout, isCloudRenewId, RenewalRequestError } from "@/lib/paypal/cloudRenewalCheckout";
 import { getPayPalCurrency, getPayPalRenewAmountCents } from "@/lib/paypal/pricing";
 import { matchesRenewalEnvironment } from "@/lib/paypal/renewalEnvironment";
+import { closeCloudHold } from "@/lib/payments/renewalPaymentRecovery";
 import { userCanCancelRenewal } from "@/lib/payments/renewalPaymentState";
 import { cancelCloudRenewalCheckout } from "@/lib/paypal/cancelCloudRenewalCheckout";
 import { getPayPalOrder } from "@/lib/paypal/client";
@@ -53,6 +54,9 @@ export async function POST(request: Request) {
         throw new RenewalRequestError(404, "Renewal order not found.");
       }
       if (order.status === "payment_reversed") return json({ ok: true, status: "manual_review_required", paymentReversed: true, checkoutState: "reversed" });
+      if (order.status === "canceled" && order.unpaid_closed_at && !order.unpaid_cloud_closed_at) {
+        await closeCloudHold(order.id, storeId);
+      }
       let current = order;
       let approvalUrl: string | undefined;
       if (order.status === "checkout_created" && order.stripe_session_id && matchesRenewalEnvironment(order)) {

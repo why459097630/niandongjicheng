@@ -2,7 +2,7 @@ import { getPayPalOrder } from "@/lib/paypal/client";
 import { RenewalRequestError } from "@/lib/paypal/cloudRenewalCheckout";
 import { matchesRenewalEnvironment } from "@/lib/paypal/renewalEnvironment";
 import { getOrderById } from "@/lib/stripe/orders";
-import { closeCheckout } from "@/lib/payments/renewalPaymentRecovery";
+import { closeCheckout, closeCloudHold } from "@/lib/payments/renewalPaymentRecovery";
 import { userCanCancelRenewal } from "@/lib/payments/renewalPaymentState";
 
 export async function cancelCloudRenewalCheckout(orderId: string, storeId: string, userId: string) {
@@ -11,6 +11,7 @@ export async function cancelCloudRenewalCheckout(orderId: string, storeId: strin
     throw new RenewalRequestError(404, "Renewal order not found.");
   }
   if (order.status === "canceled" && order.unpaid_closed_at && !order.paid_at && !order.stripe_payment_intent_id) {
+    if (!order.unpaid_cloud_closed_at) await closeCloudHold(order.id, storeId);
     return;
   }
   if (!matchesRenewalEnvironment(order) || !order.stripe_session_id || order.status !== "checkout_created" ||
