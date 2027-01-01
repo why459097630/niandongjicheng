@@ -81,7 +81,7 @@ function OrderConfirmation({ order, action, busy, actionError, onAction, onClose
     <p className="mt-1 break-all text-xs text-slate-500">系统订单 ID {order.id}</p>
     <p className="mt-4 text-sm text-slate-700">
       {action === "resolve" ? "请先在 PayPal 核对原交易及退款。已有退款请填写退款编号。确认没有退款后，系统会重新核验交易并提交原退款申请。" :
-        action === "refund" ? (order.renewal_applied_at ? "将申请全额退款，并按该订单核对撤销续期权益。退款提交后无法撤销。" : "将申请全额退款，并停止该订单的续期处理。退款提交后无法撤销。") :
+        action === "refund" ? (order.renewal_applied_at || order.fulfillment_state === "applied" ? "将申请全额退款，并按该订单核对撤销续期权益。退款提交后无法撤销。" : "将申请全额退款，并停止该订单的续期处理。退款提交后无法撤销。") :
         action === "renew" ? `将为原订单补发 ${order.renew_id || ""} 云端权益。不会再次扣款，起止日期由云端按当前有效期计算。` :
           action === "finalize" ? "权益已发放，将核对并补写订单完成状态。" : "将重新处理原订单，不会再次扣款。"}
     </p>

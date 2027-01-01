@@ -40,6 +40,15 @@ export function isFinalPaidReview(order: Pick<RenewalOrderEvidence, "status" | "
     !order.refund_started_at && !order.refunded_at && !order.provider_refund_id && !order.stripe_refund_id && !order.payment_reversed_at;
 }
 
+// A refund can be requested for a completed renewal or a final failed
+// fulfillment. Cloud receipt validation remains authoritative on the server.
+export function canRequestRenewalRefund(order: RenewalOrderEvidence & { build_started_at?: string | null }): boolean {
+  return Boolean(order.paid_at && order.stripe_payment_intent_id) &&
+    !order.refund_started_at && !order.refunded_at && !order.provider_refund_id &&
+    !order.stripe_refund_id && !order.payment_reversed_at &&
+    !order.build_started_at && (order.status === "processed" || isFinalPaidReview(order));
+}
+
 export function renewalPresentation(order: RenewalOrderEvidence, receipt: RenewalReceiptEvidence | null, evidenceKnown: boolean): RenewalPresentation {
   if (["refunded", "payment_reversed"].includes(order.status) || order.refunded_at || order.payment_reversed_at ||
       (receipt?.order_id === order.id && receipt.store_id === order.store_id && receipt.reversed_at)) return "refunded";

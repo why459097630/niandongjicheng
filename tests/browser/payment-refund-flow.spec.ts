@@ -53,7 +53,7 @@ test.beforeEach(() => {
         amount: refundAmount, currency: "usd", payment_intent: "pi_mock" });
     }
     if (url.hostname === "cloud.test") {
-      if (url.pathname.includes("cloud_renewal_applications")) return json(applied ? [{ order_id: id }] : []);
+      if (url.pathname.includes("cloud_renewal_applications")) return json(applied ? [{ order_id: id, store_id: "store_000001", renew_id: "30d", reversed_at: null }] : []);
       if (url.pathname.includes("/rpc/")) {
         requests.push(url.pathname);
         return cloudBlocked ? json({ message: "blocked" }, 400) : json(null);
@@ -92,13 +92,25 @@ test("PayPal 退款先锁定云端，再查询完成并释放续费占用", asyn
   expect(requests.length).toBe(before);
 });
 
-test("已发放权益或云端锁定失败时不调用退款", async () => {
+test("已续期可退款，云端锁定失败时不调用支付平台", async () => {
   applied = true;
-  expect((await startRefund(id, "Duplicate")).ok).toBe(false);
-  expect(requests).toEqual([]);
-  applied = false; cloudBlocked = true;
+  row.status = "processed";
+  row.renewal_applied_at = "2026-12-01T00:00:00Z";
+  providerStatus = "COMPLETED";
+  expect((await startRefund(id, "Duplicate")).status).toBe("refunded");
+  expect(requests.some(x => x.includes("ndjc_complete_renewal_refund"))).toBe(true);
+});
+
+test("云端锁定失败时不调用退款", async () => {
+  cloudBlocked = true;
   expect((await startRefund(id, "Duplicate")).ok).toBe(false);
   expect(requests.some(x => x.includes("/captures/"))).toBe(false);
+});
+
+test("已续期但云端凭证缺失时禁止退款", async () => {
+  row.status = "processed";
+  expect((await startRefund(id, "Duplicate")).ok).toBe(false);
+  expect(requests).toEqual([]);
 });
 
 test("支付平台响应丢失后以相同请求编号重试", async () => {

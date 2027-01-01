@@ -134,10 +134,10 @@ test("筛选来源和支付日期，并显示订单编号及待确认日期", as
   await expect(page.getByText("系统订单 ID")).toBeVisible();
 });
 
-test("已续期订单两个按钮均常显禁用", async ({ page }) => {
+test("已续期订单可申请退款，手动续期禁用", async ({ page }) => {
   await setup(page, { ...base, status: "processed", renewal_applied_at: "2026-12-01T10:00:00Z",
     fulfillment_state: "applied", reversal_eligible: true });
-  await expect(page.getByRole("button", { name: "申请退款" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "申请退款" })).toBeEnabled();
   await expect(page.getByRole("button", { name: "手动续期" })).toBeDisabled();
 });
 
@@ -231,4 +231,31 @@ test("关闭后收到付款只允许核对退款，禁止人工补发", async ({
   await setup(page, { ...base, unpaid_closed_at: "2026-12-01T10:00:00Z" });
   await expect(page.getByRole("button", { name: "手动续期" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "申请退款" })).toBeEnabled();
+});
+
+test("已续期退款确认可取消，提交后两按钮禁用并查询完成", async ({ page }) => {
+  const actions = await setup(page, { ...base, status: "processed", fulfillment_state: "applied",
+    renewal_applied_at: "2026-12-01T10:00:00Z", reversal_eligible: true });
+  const refund = page.getByRole("button", { name: "申请退款" });
+  const renew = page.getByRole("button", { name: "手动续期" });
+  await expect(refund).toBeEnabled();
+  await expect(renew).toBeDisabled();
+  await refund.click();
+  await expect(page.getByRole("dialog")).toContainText("撤销续期权益");
+  await page.getByRole("button", { name: "取消", exact: true }).click();
+  expect(actions).toEqual([]);
+  await refund.click();
+  await page.getByRole("textbox", { name: "退款原因" }).fill("Duplicate payment");
+  await page.getByRole("button", { name: "确认退款" }).click();
+  await expect(refund).toBeDisabled();
+  await expect(renew).toBeDisabled();
+  await page.getByRole("button", { name: "查询退款状态" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "退款已完成" })).toBeVisible();
+  await expect(refund).toBeDisabled();
+  expect(actions).toEqual(["start", "reconcile"]);
+});
+
+test("云端证据未知或缺失时不允许对已续期订单退款", async ({ page }) => {
+  await setup(page, { ...base, status: "processed", fulfillment_state: "unknown", reversal_eligible: false });
+  await expect(page.getByRole("button", { name: "申请退款" })).toBeDisabled();
 });

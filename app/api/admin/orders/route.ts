@@ -64,7 +64,6 @@ export async function GET(request: NextRequest) {
     let receipts = new Map<string, Record<string, unknown>>();
     let names = new Map<string, string>();
     let stores = new Map<string, Record<string, unknown>>();
-    let applications: Array<Record<string, unknown>> = [];
     let heldStores = new Set<string>();
     let evidenceComplete = false;
     let cloudAvailable = true;
@@ -85,7 +84,6 @@ export async function GET(request: NextRequest) {
         names = new Map((p.data || []).map((row: {store_id: string; app_name: string}) => [row.store_id, row.app_name]));
         stores = new Map((s.data || []).map((row: Record<string, unknown>) => [String(row.store_id), row]));
         evidenceComplete = [a, h, c, l].every(result => result.count !== null && result.count === result.data?.length);
-        applications = (a.data || []) as Array<Record<string, unknown>>;
         heldStores = new Set([...(h.data || []), ...(c.data || []), ...(l.data || [])].map((row: {store_id: string}) => row.store_id));
       } catch { cloudAvailable = false; }
     }
@@ -97,16 +95,12 @@ export async function GET(request: NextRequest) {
       const endMs = typeof r?.service_end_at === "string" ? Date.parse(r.service_end_at) : NaN;
       const start = recordedStart || (days && Number.isFinite(endMs) ? new Date(endMs - days * 86400000).toISOString() : null);
       const store = o.store_id ? stores.get(o.store_id) : null;
-      const appliedAt = typeof r?.applied_at === "string" ? Date.parse(r.applied_at) : NaN;
-      const laterApplication = applications.some(a => a.store_id === o.store_id && a.order_id !== o.id && !a.reversed_at &&
-        typeof a.applied_at === "string" && Date.parse(a.applied_at) >= appliedAt);
       return { ...o, merchant_name: o.merchant_name || (o.store_id && names.get(o.store_id)) || null,
         fulfillment_state: o.order_kind === "renew_cloud" ? state : undefined,
         renewal_start_at: start, renewal_end_at: r?.service_end_at || null,
-        reversal_eligible: Boolean(evidenceComplete && state === "applied" && recordedStart && Date.parse(recordedStart) > Date.now() &&
+        reversal_eligible: Boolean(evidenceComplete && state === "applied" && recordedStart &&
           r?.previous_status && r?.previous_write_allowed !== null && r?.previous_write_allowed !== undefined &&
-          store?.service_end_at === r?.service_end_at && Number.isFinite(appliedAt) && !laterApplication &&
-          o.store_id && !heldStores.has(o.store_id)) };
+          store?.service_end_at && o.store_id && !heldStores.has(o.store_id)) };
     });
     const stats = Object.fromEntries(orderCategories.map((category, i) => [category, counts[i].count || 0]));
     return NextResponse.json({ ok: true, items: enriched, total: result.count || 0, pageSize, stats });

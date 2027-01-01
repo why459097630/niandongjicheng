@@ -1,6 +1,6 @@
 import { getOrderCategory, type AdminPaymentOrder } from "./adminOrders";
 import { canStartRefund, getPaymentProvider } from "./orderSafety";
-import { isFinalPaidReview } from "./renewalPresentation";
+import { canRequestRenewalRefund, isFinalPaidReview } from "./renewalPresentation";
 
 export function getAdminOrderActions(order: AdminPaymentOrder) {
   const category = getOrderCategory(order);
@@ -12,8 +12,10 @@ export function getAdminOrderActions(order: AdminPaymentOrder) {
     (order.order_kind === "generate_app" && Boolean(order.build_started_at));
   const canRetryOrder = canRetry && (order.order_kind !== "renew_cloud" ||
     order.fulfillment_state === "missing" || order.fulfillment_state === "applied");
+  const renewalEvidence = order.fulfillment_state === "applied" ? order.reversal_eligible === true :
+    order.fulfillment_state === "missing" && order.status !== "processed" && !order.renewal_applied_at;
   const canRefund = Boolean(getPaymentProvider(order) && order.stripe_payment_intent_id &&
-    canStartRefund(order) && (!renewal || (isFinalPaidReview(order) && order.fulfillment_state === "missing")));
+    (renewal ? canRequestRenewalRefund(order) && renewalEvidence : canStartRefund(order)));
 
   return {
     canRenew: canRetryOrder && order.order_kind === "renew_cloud" && !needsFinalization,

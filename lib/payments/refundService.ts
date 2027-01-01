@@ -3,7 +3,7 @@ import { getOrderById, type StripeOrderRecord } from "@/lib/stripe/orders";
 import { getBuildRecordByRunId, insertOperationLog } from "@/lib/build/storage";
 import { appCloud, cloudRpc } from "@/lib/build/appCloud";
 import { matchesRenewalEnvironment } from "@/lib/paypal/renewalEnvironment";
-import { isFinalPaidReview } from "@/lib/payments/renewalPresentation";
+import { canRequestRenewalRefund } from "@/lib/payments/renewalPresentation";
 import { canReplayRefund, canStartRefund, getPaymentProvider, getRefundOutcome, matchesFullRefund } from "@/lib/payments/orderSafety";
 import { readProviderRefund, submitProviderRefund, RefundReviewRequired, verifyPayPalRenewalCapture, readVerifiedPayPalRefund } from "@/lib/payments/refundProvider";
 
@@ -23,6 +23,21 @@ async function fulfillmentExists(order: StripeOrderRecord): Promise<boolean> {
     return Boolean(build && ["queued", "running", "success"].includes(build.status));
   }
   return false;
+}
+
+async function verifyRenewalRefundReceipt(order: StripeOrderRecord): Promise<boolean> {
+  if (!order.store_id || !order.renew_id) return false;
+  const { data, error } = await appCloud().from("cloud_renewal_applications")
+    .select("order_id,store_id,renew_id,reversed_at").eq("order_id", order.id).maybeSingle();
+  if (error) throw new Error("无法核对云端续费结果，请稍后再试。");
+  if (data) {
+    if (data.store_id !== order.store_id || data.renew_id !== order.renew_id || data.reversed_at) return false;
+    try {
+      await cloudRpc("ndjc_plan_renewal_refund", { p_order_id: order.id, p_store_id: order.store_id });
+      return true;
+    } catch { return false; }
+  }
+  return order.status !== "processed" && !order.renewal_applied_at;
 }
 
 async function prepareCloudRefund(order: StripeOrderRecord) {
@@ -45,21 +60,26 @@ export async function startRefund(orderId: string, reason: string): Promise<Refu
   if (!matchesRenewalEnvironment(order)) return skipped("该订单属于另一个 PayPal 环境。");
   if (order.status === "refunded") return { ok: true, status: "refunded" };
   if (order.status === "refund_pending") return reconcileRefund(orderId);
-  if (!reason.trim() || !canStartRefund(order) ||
-      (order.order_kind === "renew_cloud" && !isFinalPaidReview(order))) return skipped("此订单不允许发起退款，请先核对处理状态。");
+  const renewal = order.order_kind === "renew_cloud";
+  if (!reason.trim() || !(renewal ? canRequestRenewalRefund(order) : canStartRefund(order))) {
+    return skipped("此订单不允许发起退款，请先核对处理状态。");
+  }
   if (!getPaymentProvider(order) || !order.stripe_payment_intent_id || !order.amount_total || !order.currency) {
     return skipped("缺少可核对的支付信息，请人工检查。");
   }
   const db = createAdminClient();
-  if (await fulfillmentExists(order)) return skipped("订单权益已发放或任务已开始，请人工核对。");
+  if (renewal ? !(await verifyRenewalRefundReceipt(order)) : await fulfillmentExists(order)) {
+    return skipped("订单权益凭据不匹配或任务已开始，请人工核对。");
+  }
   const { data, error } = await db.from("web_stripe_orders").update({
     status: "refund_pending", compensation_status: "refund_pending",
     refund_started_at: new Date().toISOString(), refund_reason: reason.trim().slice(0, 500),
     compensation_note: "Refund requested.", next_retry_at: null,
   }).eq("id", order.id).eq("updated_at", order.updated_at)
-    .in("status", ["failed", "manual_review_required"])
+    .in("status", renewal ? ["processed", "failed", "manual_review_required"] : ["failed", "manual_review_required"])
     .is("refund_started_at", null).is("provider_refund_id", null)
     .is("stripe_refund_id", null).is("build_started_at", null)
+    .is("refunded_at", null).is("payment_reversed_at", null)
     .select("id").maybeSingle();
   if (error) throw new Error(error.message);
   if (!data) return skipped("订单状态已变化，请刷新后重试。");

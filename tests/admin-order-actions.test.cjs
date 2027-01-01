@@ -30,9 +30,9 @@ const actions = overrides => {
 test("已付款且权益确认缺失时允许续期和退款", () => {
   assert.deepEqual(actions({}), [true, true, null]);
 });
-test("已发放只允许补写，已完成手动操作不可点击", () => {
-  assert.deepEqual(actions({ fulfillment_state: "applied", renewal_applied_at: "date" }), [false, false, "finalize"]);
-  assert.deepEqual(actions({ status: "processed", fulfillment_state: "applied", renewal_applied_at: "date", reversal_eligible: true }), [false, false, null]);
+test("已发放可补写或退款，已完成只允许退款", () => {
+  assert.deepEqual(actions({ fulfillment_state: "applied", renewal_applied_at: "date", reversal_eligible: true }), [false, true, "finalize"]);
+  assert.deepEqual(actions({ status: "processed", fulfillment_state: "applied", renewal_applied_at: "date", reversal_eligible: true }), [false, true, null]);
   assert.deepEqual(actions({ status: "processed", fulfillment_state: "applied", renewal_applied_at: "date", reversal_eligible: false }), [false, false, null]);
 });
 test("未知权益、未付款、处理中及退款标记禁止重复操作", () => {
