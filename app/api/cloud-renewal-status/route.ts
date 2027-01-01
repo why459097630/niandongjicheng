@@ -1,40 +1,61 @@
 import { createClient } from "@/lib/supabase/server";
-import { getOrderById } from "@/lib/stripe/orders";
-import { readCheckoutState, readRenewalView } from "@/lib/payments/renewalCheckoutView";
+import { readRenewalView } from "@/lib/payments/renewalCheckoutView";
 import { getPayPalCurrency, getPayPalRenewAmountCents } from "@/lib/paypal/pricing";
 import { getWebCloudRenewalStore } from "@/lib/paypal/webCloudRenewalStatus";
+import { cancelCloudRenewalCheckout } from "@/lib/paypal/cancelCloudRenewalCheckout";
+import { readCloudRenewalOrderStatus } from "@/lib/paypal/cloudRenewalOrderStatus";
+import { RenewalRequestError } from "@/lib/paypal/cloudRenewalCheckout";
 
 const headers = { "Cache-Control": "no-store" };
+const isOrderId = (value: unknown): value is string => typeof value === "string" &&
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+
+async function authorize(storeId: string) {
+  if (!storeId || storeId.length > 200) throw new RenewalRequestError(400, "Invalid store ID.");
+  const supabase = await createClient();
+  const { data: { user }, error: authError } = await supabase.auth.getUser();
+  if (authError || !user) throw new RenewalRequestError(401, "Please sign in first.");
+  const { data: build, error } = await supabase.from("builds").select("store_id")
+    .eq("user_id", user.id).eq("store_id", storeId).eq("status", "success").limit(1).maybeSingle();
+  if (error) throw new Error("Unable to verify store ownership.");
+  if (!build) throw new RenewalRequestError(403, "Store not found.");
+  const store = await getWebCloudRenewalStore(storeId);
+  if (!store) throw new RenewalRequestError(404, "Store not found.");
+  return { userId: user.id, store };
+}
+
+function failure(error: unknown) {
+  if (error instanceof RenewalRequestError) return Response.json({ ok: false, error: error.message }, { status: error.status, headers });
+  return Response.json({ ok: false, error: "Unable to verify cloud service." }, { status: 503, headers });
+}
+
 export async function GET(request: Request) {
   try {
-    const storeId = new URL(request.url).searchParams.get("storeId")?.trim() || "";
-    if (!storeId || storeId.length > 200) return Response.json({ ok: false }, { status: 400, headers });
-    const supabase = await createClient();
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-    if (authError || !user) return Response.json({ ok: false }, { status: 401, headers });
-    const { data: build, error } = await supabase.from("builds").select("store_id")
-      .eq("user_id", user.id).eq("store_id", storeId).eq("status", "success").limit(1).maybeSingle();
-    if (error) throw new Error("Unable to verify store ownership.");
-    if (!build) return Response.json({ ok: false }, { status: 403, headers });
-    const store = await getWebCloudRenewalStore(storeId);
-    if (!store) return Response.json({ ok: false }, { status: 404, headers });
-    const orderId = new URL(request.url).searchParams.get("orderId");
-    if (orderId) {
-      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orderId))
-        return Response.json({ ok: false }, { status: 400, headers });
-      const order = await getOrderById(orderId);
-      if (!order || order.user_id !== user.id || order.store_id !== storeId || order.order_kind !== "renew_cloud")
-        return Response.json({ ok: false }, { status: 404, headers });
-      const checkoutState = await readCheckoutState(order);
-      return Response.json({ ok: true, store, orderStatus: order.status,
-        fulfilled: order.status === "processed" && checkoutState === "processed", checkoutState }, { headers });
+    const params = new URL(request.url).searchParams;
+    const storeId = params.get("storeId")?.trim() || "";
+    const { userId, store } = await authorize(storeId);
+    const orderId = params.get("orderId");
+    if (orderId !== null) {
+      if (!isOrderId(orderId)) throw new RenewalRequestError(400, "Invalid order ID.");
+      const status = await readCloudRenewalOrderStatus(orderId, storeId, userId);
+      return Response.json({ ok: true, store, ...status, orderStatus: status.status,
+        fulfilled: status.status === "processed" && status.checkoutState === "processed" }, { headers });
     }
     const periods = (["30d", "90d", "180d"] as const).map(id => ({
       id, days: Number(id.slice(0, -1)), amountCents: getPayPalRenewAmountCents(id),
     }));
-    const renewal = await readRenewalView(storeId, user.id);
+    const renewal = await readRenewalView(storeId, userId, true);
     return Response.json({ ok: true, store, periods, currency: getPayPalCurrency(), renewal }, { headers });
-  } catch {
-    return Response.json({ ok: false, error: "Unable to verify cloud service." }, { status: 503, headers });
-  }
+  } catch (error) { return failure(error); }
+}
+
+export async function POST(request: Request) {
+  try {
+    const body = await request.json().catch(() => null);
+    const storeId = typeof body?.storeId === "string" ? body.storeId.trim() : "";
+    if (body?.action !== "cancel" || !isOrderId(body?.orderId)) throw new RenewalRequestError(400, "Invalid cancellation request.");
+    const { userId } = await authorize(storeId);
+    await cancelCloudRenewalCheckout(body.orderId, storeId, userId);
+    return Response.json({ ok: true, status: "canceled", checkoutState: "closed_unpaid" }, { headers });
+  } catch (error) { return failure(error); }
 }

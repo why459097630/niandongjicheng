@@ -130,8 +130,8 @@ export async function POST(request: NextRequest) {
       userId: user.id, storeId, renewId, source: "web",
       expectedAmount: typeof body.expectedAmount === "number" ? body.expectedAmount : undefined,
       expectedCurrency: typeof body.expectedCurrency === "string" ? body.expectedCurrency : undefined,
-      returnUrl: `${siteUrl}/renew-cloud?paypalSuccess=1&renewId=${encodeURIComponent(renewId)}`,
-      cancelUrl: `${siteUrl}/renew-cloud?canceled=1`,
+      returnUrl: `${siteUrl}/renew-cloud?paypalSuccess=1&storeId=${encodeURIComponent(storeId)}&renewId=${encodeURIComponent(renewId)}`,
+      cancelUrl: `${siteUrl}/renew-cloud?canceled=1&storeId=${encodeURIComponent(storeId)}`,
     });
 
     await insertOperationLog(supabase, {

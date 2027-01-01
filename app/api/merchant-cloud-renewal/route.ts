@@ -1,14 +1,9 @@
 import { authorizeMerchantRenewal, checkMerchantRenewalReadiness } from "@/lib/paypal/merchantCloudRenewal";
 import { createCloudRenewalCheckout, isCloudRenewId, RenewalRequestError } from "@/lib/paypal/cloudRenewalCheckout";
 import { getPayPalCurrency, getPayPalRenewAmountCents } from "@/lib/paypal/pricing";
-import { matchesRenewalEnvironment } from "@/lib/paypal/renewalEnvironment";
-import { closeCloudHold } from "@/lib/payments/renewalPaymentRecovery";
-import { userCanCancelRenewal } from "@/lib/payments/renewalPaymentState";
 import { cancelCloudRenewalCheckout } from "@/lib/paypal/cancelCloudRenewalCheckout";
-import { getPayPalOrder } from "@/lib/paypal/client";
-import { completePayPalOrder } from "@/lib/paypal/completeOrder";
-import { getOrderById } from "@/lib/stripe/orders";
-import { readCheckoutState, readRenewalView } from "@/lib/payments/renewalCheckoutView";
+import { readRenewalView } from "@/lib/payments/renewalCheckoutView";
+import { readCloudRenewalOrderStatus } from "@/lib/paypal/cloudRenewalOrderStatus";
 
 export const runtime = "nodejs";
 const headers = {
@@ -49,28 +44,7 @@ export async function POST(request: Request) {
     }
     if (body.action === "status") {
       if (typeof body.orderId !== "string" || !body.orderId) throw new RenewalRequestError(400, "Order ID required.");
-      const order = await getOrderById(body.orderId);
-      if (!order || order.order_kind !== "renew_cloud" || order.store_id !== storeId || order.user_id !== userId) {
-        throw new RenewalRequestError(404, "Renewal order not found.");
-      }
-      if (order.status === "payment_reversed") return json({ ok: true, status: "manual_review_required", paymentReversed: true, checkoutState: "reversed" });
-      if (order.status === "canceled" && order.unpaid_closed_at && !order.unpaid_cloud_closed_at) {
-        await closeCloudHold(order.id, storeId);
-      }
-      let current = order;
-      let approvalUrl: string | undefined;
-      if (order.status === "checkout_created" && order.stripe_session_id && matchesRenewalEnvironment(order)) {
-        const paypal = await getPayPalOrder(order.stripe_session_id);
-        if (paypal.id === order.stripe_session_id && userCanCancelRenewal(order, paypal)) {
-          approvalUrl = paypal.links?.find(link => link.rel === "approve" || link.rel === "payer-action")?.href;
-        }
-        if (paypal.status === "APPROVED" || paypal.status === "COMPLETED") {
-          await completePayPalOrder(order.stripe_session_id, "renew_cloud", paypal.status === "COMPLETED" ? paypal : undefined);
-          current = await getOrderById(order.id) || order;
-        }
-      }
-      const checkoutState = await readCheckoutState(current);
-      return json({ ok: true, status: current.status === "processed" && checkoutState !== "processed" ? "verification_pending" : current.status, checkoutState, approvalUrl, renewId: current.renew_id });
+      return json({ ok: true, ...await readCloudRenewalOrderStatus(body.orderId, storeId, userId) });
     }
     if (body.action !== "checkout" || !isCloudRenewId(body.renewId)) {
       throw new RenewalRequestError(400, "Invalid renewal request.");

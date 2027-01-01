@@ -734,3 +734,32 @@ test("PWA 取消未批准续费后可选择新套餐，已批准或越权订单�
   expect(final.calls.filter((c: { path: string }) => c.path.includes("/__paypal/v2/checkout/orders/") && c.path.endsWith("/capture"))).toHaveLength(1);
   expect(final.cloud.cloud_renewal_applications).toHaveLength(1);
 });
+
+test("Web 取消未付款续费并释放套餐，保护已批准及越权订单", async ({ context, request }) => {
+  await setup(request);
+  await signIn(context, "alice");
+  const create = (renewId: string) => context.request.post("/api/paypal/create-renew-order", { data: { storeId, renewId } });
+  const cancel = (orderId: string) => context.request.post("/api/cloud-renewal-status", { data: { action: "cancel", storeId, orderId } });
+  const quote = () => context.request.get("/api/cloud-renewal-status?storeId=" + storeId);
+  const first = await (await create("30d")).json();
+  expect(first.ok).toBe(true);
+  const block = (await (await quote()).json()).renewal.blockingOrder;
+  expect(block).toMatchObject({ renewId: "30d", checkoutState: "checkout_created" });
+  const status = await (await context.request.get("/api/cloud-renewal-status?storeId=" + storeId + "&orderId=" + block.orderId)).json();
+  expect(status).toMatchObject({ checkoutState: "checkout_created", approvalUrl: expect.any(String) });
+  expect((await cancel("bad-id")).status()).toBe(400);
+  expect((await cancel(block.orderId)).status()).toBe(200);
+  expect((await cancel(block.orderId)).status()).toBe(200);
+  expect((await (await quote()).json()).renewal.blockingOrder).toBeNull();
+  const second = await (await create("90d")).json();
+  expect(second.paypalOrderId).not.toBe(first.paypalOrderId);
+  const snapshot = await state(request);
+  const secondBlock = (await (await quote()).json()).renewal.blockingOrder;
+  snapshot.paypal[second.paypalOrderId].status = "APPROVED";
+  await seed(request, { paypal: snapshot.paypal });
+  expect((await cancel(secondBlock.orderId)).status()).toBe(409);
+  await signIn(context, "bob");
+  expect((await cancel(secondBlock.orderId)).status()).toBe(403);
+  const final = await state(request);
+  expect(final.cloud.stores[0].service_end_at).toBe(end);
+});
