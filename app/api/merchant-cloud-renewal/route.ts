@@ -2,6 +2,8 @@ import { authorizeMerchantRenewal, checkMerchantRenewalReadiness } from "@/lib/p
 import { createCloudRenewalCheckout, isCloudRenewId, RenewalRequestError } from "@/lib/paypal/cloudRenewalCheckout";
 import { getPayPalCurrency, getPayPalRenewAmountCents } from "@/lib/paypal/pricing";
 import { matchesRenewalEnvironment } from "@/lib/paypal/renewalEnvironment";
+import { userCanCancelRenewal } from "@/lib/payments/renewalPaymentState";
+import { cancelCloudRenewalCheckout } from "@/lib/paypal/cancelCloudRenewalCheckout";
 import { getPayPalOrder } from "@/lib/paypal/client";
 import { completePayPalOrder } from "@/lib/paypal/completeOrder";
 import { getOrderById } from "@/lib/stripe/orders";
@@ -32,12 +34,17 @@ export async function POST(request: Request) {
     const body = await request.json().catch(() => null);
     const storeId = typeof body?.storeId === "string" ? body.storeId.trim() : "";
     if (!storeId || storeId.length > 200) throw new RenewalRequestError(400, "Invalid store ID.");
-    const { userId, store } = await authorizeMerchantRenewal(token, storeId, body.action === "status" || body.action === "quote");
+    const { userId, store } = await authorizeMerchantRenewal(token, storeId, body.action === "status" || body.action === "quote" || body.action === "cancel");
     if (body.action === "quote") {
       const periods = (["30d", "90d", "180d"] as const).map(id => ({
         id, days: Number(id.slice(0, -1)), amountCents: getPayPalRenewAmountCents(id),
       }));
       return json({ ok: true, store, periods, currency: getPayPalCurrency(), renewal: await readRenewalView(storeId, userId) });
+    }
+    if (body.action === "cancel") {
+      if (typeof body.orderId !== "string" || !body.orderId) throw new RenewalRequestError(400, "Order ID required.");
+      await cancelCloudRenewalCheckout(body.orderId, storeId, userId);
+      return json({ ok: true, status: "canceled", checkoutState: "closed_unpaid" });
     }
     if (body.action === "status") {
       if (typeof body.orderId !== "string" || !body.orderId) throw new RenewalRequestError(400, "Order ID required.");
@@ -47,15 +54,19 @@ export async function POST(request: Request) {
       }
       if (order.status === "payment_reversed") return json({ ok: true, status: "manual_review_required", paymentReversed: true, checkoutState: "reversed" });
       let current = order;
+      let approvalUrl: string | undefined;
       if (order.status === "checkout_created" && order.stripe_session_id && matchesRenewalEnvironment(order)) {
         const paypal = await getPayPalOrder(order.stripe_session_id);
+        if (paypal.id === order.stripe_session_id && userCanCancelRenewal(order, paypal)) {
+          approvalUrl = paypal.links?.find(link => link.rel === "approve" || link.rel === "payer-action")?.href;
+        }
         if (paypal.status === "APPROVED" || paypal.status === "COMPLETED") {
           await completePayPalOrder(order.stripe_session_id, "renew_cloud", paypal.status === "COMPLETED" ? paypal : undefined);
           current = await getOrderById(order.id) || order;
         }
       }
       const checkoutState = await readCheckoutState(current);
-      return json({ ok: true, status: current.status === "processed" && checkoutState !== "processed" ? "verification_pending" : current.status, checkoutState });
+      return json({ ok: true, status: current.status === "processed" && checkoutState !== "processed" ? "verification_pending" : current.status, checkoutState, approvalUrl, renewId: current.renew_id });
     }
     if (body.action !== "checkout" || !isCloudRenewId(body.renewId)) {
       throw new RenewalRequestError(400, "Invalid renewal request.");

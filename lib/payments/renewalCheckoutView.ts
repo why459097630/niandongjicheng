@@ -32,7 +32,7 @@ export async function readRenewalView(storeId: string, userId: string) {
   const orders: StripeOrderRecord[] = [], receipts: RenewalReceiptEvidence[] = [];
   for (let start=0;;start+=500) {
     const {data,error} = await db.from("web_stripe_orders")
-      .select("id,store_id,order_kind,renew_id,status,paid_at,stripe_payment_intent_id,compensation_status,refund_started_at,refunded_at,provider_refund_id,stripe_refund_id,payment_reversed_at,renewal_applied_at,unpaid_closed_at,unpaid_cloud_closed_at,capture_attempted_at,payment_environment,amount_total,currency").eq("store_id",storeId).eq("user_id",userId).eq("order_kind","renew_cloud")
+      .select("id,store_id,order_kind,renew_id,status,stripe_session_id,paid_at,stripe_payment_intent_id,compensation_status,refund_started_at,refunded_at,provider_refund_id,stripe_refund_id,payment_reversed_at,renewal_applied_at,unpaid_closed_at,unpaid_cloud_closed_at,capture_attempted_at,payment_environment,amount_total,currency").eq("store_id",storeId).eq("user_id",userId).eq("order_kind","renew_cloud")
       .order("id").range(start,start+499);
     if (error) throw new Error("Unable to verify renewal payments.");
     orders.push(...(data || []) as StripeOrderRecord[]);
@@ -50,6 +50,8 @@ export async function readRenewalView(storeId: string, userId: string) {
   const receiptMap = new Map(receipts.map(r=>[r.order_id,r]));
   const blocking = orders.filter(o=>Boolean(o.paid_at) && ["paid","processing","failed","manual_review_required","refund_pending"].includes(o.status))
     .sort((a,b)=>Date.parse(b.paid_at || "")-Date.parse(a.paid_at || ""))[0];
+  const checkout = orders.find(o => o.status === "checkout_created" && o.stripe_session_id && matchesRenewalEnvironment(o));
+  const active = blocking || checkout;
   return { lastRenewal: summary?.lastRenewal || null, renewalFailed: summary?.renewalFailed || false,
-    blockingOrder: blocking ? { orderId: blocking.id, checkoutState: checkoutState(blocking,receiptMap.get(blocking.id)||null) } : null };
+    blockingOrder: active ? { orderId: active.id, renewId: active.renew_id, checkoutState: checkoutState(active,receiptMap.get(active.id)||null) } : null };
 }

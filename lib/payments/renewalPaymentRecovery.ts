@@ -19,7 +19,7 @@ async function closeCloudHold(orderId: string, storeId: string) {
 
 // Close the local capture path first. A late verified capture is sent to manual
 // review; it must never silently grant an entitlement after the guard is set.
-async function closeCheckout(order: StripeOrderRecord, uncertain: boolean) {
+export async function closeCheckout(order: StripeOrderRecord, uncertain: boolean) {
   if (!order.store_id) return false;
   const db = createAdminClient();
   const now = iso(Date.now());

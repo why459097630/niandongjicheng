@@ -700,3 +700,37 @@ test("Web 和 PWA 统一显示已付续期失败，旧未扣款关闭订单无�
   await page.getByRole("button",{name:"Check again"}).click();
   await expect(page.getByRole("button",{name:/Confirm and pay/})).toBeEnabled();
 });
+
+test("PWA 取消未批准续费后可选择新套餐，已批准或越权订单不可取消", async ({ request }) => {
+  await setup(request);
+  const initial = await state(request);
+  await seed(request, { cloud: { ...initial.cloud, stores: [store()],
+    store_memberships: [{ store_id: storeId, auth_user_id: ids.alice, is_active: true }],
+    store_pwa_profiles: [{ store_id: storeId, app_name: "Alice Shop" }] } });
+  const headers = { Authorization: "Bearer " + session("alice").access_token };
+  const post = (data: object) => request.post("/api/merchant-cloud-renewal", { data: { storeId, ...data }, headers });
+  const first = await (await post({ action: "checkout", renewId: "30d" })).json();
+  expect(first.ok).toBe(true);
+  expect(await (await post({ action: "quote" })).json()).toMatchObject({
+    renewal: { blockingOrder: { orderId: first.orderId, renewId: "30d", checkoutState: "checkout_created" } }
+  });
+  expect(await (await post({ action: "status", orderId: first.orderId })).json()).toMatchObject({
+    checkoutState: "checkout_created", approvalUrl: expect.any(String), renewId: "30d"
+  });
+  expect((await request.post("/api/merchant-cloud-renewal", { data: { storeId, action: "cancel", orderId: first.orderId },
+    headers: { Authorization: "Bearer " + session("bob").access_token } })).status()).toBe(403);
+  expect((await post({ action: "cancel", orderId: first.orderId })).status()).toBe(200);
+  expect((await post({ action: "cancel", orderId: first.orderId })).status()).toBe(200);
+  expect(await (await post({ action: "status", orderId: first.orderId })).json()).toMatchObject({ checkoutState: "closed_unpaid" });
+  const second = await (await post({ action: "checkout", renewId: "90d" })).json();
+  expect(second.orderId).not.toBe(first.orderId);
+  const snapshot = await state(request);
+  const paypalId = Object.keys(snapshot.paypal).find(id => id !== "PAYPAL-1") || "PAYPAL-2";
+  snapshot.paypal[paypalId].status = "APPROVED";
+  await seed(request, { paypal: snapshot.paypal });
+  expect((await post({ action: "cancel", orderId: second.orderId })).status()).toBe(409);
+  expect(await (await post({ action: "status", orderId: second.orderId })).json()).toMatchObject({ checkoutState: "processed" });
+  const final = await state(request);
+  expect(final.calls.filter((c: { path: string }) => c.path.includes("/__paypal/v2/checkout/orders/") && c.path.endsWith("/capture"))).toHaveLength(1);
+  expect(final.cloud.cloud_renewal_applications).toHaveLength(1);
+});

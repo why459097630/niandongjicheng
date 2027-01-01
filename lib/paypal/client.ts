@@ -31,6 +31,7 @@ export type PayPalCaptureResponse = {
     reference_id?: string;
     custom_id?: string;
     payments?: {
+      authorizations?: Array<{ id?: string; status?: string }>;
       captures?: Array<{
         id?: string;
         status?: string;
