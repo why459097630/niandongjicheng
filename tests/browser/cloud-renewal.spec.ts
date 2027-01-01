@@ -158,7 +158,9 @@ test("创建后冻结套餐，取消后可更换套餐并创建新订单", async
   await page.getByRole("button", { name: /90 days renewal/ }).click();
   const nextPopup = page.waitForEvent("popup");
   await page.getByRole("button", { name: /Continue with PayPal/ }).click();
-  await (await nextPopup).close();
+  const secondPopup = await nextPopup;
+  await expect(secondPopup.getByRole("heading", { name: "PayPal" })).toBeVisible();
+  await secondPopup.close();
   expect(created).toBe(2);
   expect(cancels).toBe(1);
 });
