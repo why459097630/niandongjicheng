@@ -190,3 +190,30 @@ test("取消失败保留原订单，付款处理中禁止取消", async ({ page 
   await expect(cancel).toBeDisabled();
   expect(creates).toBe(0);
 });
+
+test("恢复原订单只打开可信 PayPal 地址，校验失败不创建新订单", async ({ page, context }) => {
+  const current = store("active", Date.now() + 10 * day);
+  const block = { orderId: "existing", renewId: "30d", checkoutState: "checkout_created" };
+  let safe = false;
+  let creates = 0;
+  await context.route("https://www.sandbox.paypal.com/**", r => r.fulfill({ contentType: "text/html", body: "<h1>Original PayPal order</h1>" }));
+  await page.route("**/api/cloud-renewal-status*", r => {
+    if (r.request().method() === "GET") return r.fulfill({ json: { ok: true, ...quote, store: current,
+      renewal: { renewalFailed: false, blockingOrder: block } } });
+    return r.fulfill({ json: { ok: true, checkoutState: "checkout_created",
+      approvalUrl: safe ? "https://www.sandbox.paypal.com/checkout/original" : "https://paypal.com.example.test/checkout" } });
+  });
+  await page.route("**/api/paypal/create-renew-order", r => { creates++; return r.fulfill({ json: { ok: false } }); });
+  await open(page);
+  await expect(page.getByRole("button", { name: "Cancel order" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Check payment" })).toBeDisabled();
+  safe = true;
+  await page.getByRole("button", { name: "Check again" }).click();
+  await expect(page.getByRole("button", { name: "Resume PayPal" })).toBeEnabled();
+  const popupPromise = context.waitForEvent("page");
+  await page.getByRole("button", { name: "Resume PayPal" }).click();
+  const popup = await popupPromise;
+  await expect(popup.getByRole("heading", { name: "Original PayPal order" })).toBeVisible();
+  await popup.close();
+  expect(creates).toBe(0);
+});

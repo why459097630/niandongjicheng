@@ -51,6 +51,9 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") || "")) {
+      return Response.json({ ok: false, error: "JSON required." }, { status: 415, headers });
+    }
     const body = await request.json().catch(() => null);
     const storeId = typeof body?.storeId === "string" ? body.storeId.trim() : "";
     if (!["cancel", "status"].includes(body?.action) || !isOrderId(body?.orderId)) throw new RenewalRequestError(400, "Invalid renewal request.");

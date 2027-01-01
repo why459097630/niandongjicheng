@@ -766,3 +766,9 @@ test("Web 取消未付款续费并释放套餐，保护已批准及越权订单"
   const final = await state(request);
   expect(final.cloud.stores[0].service_end_at).toBe(end);
 });
+
+test("Web 续费操作拒绝非 JSON 请求与未登录请求", async ({ request }) => {
+  const data = JSON.stringify({ action: "cancel", storeId, orderId });
+  expect((await request.post("/api/cloud-renewal-status", { data, headers: { "Content-Type": "text/plain" } })).status()).toBe(415);
+  expect((await request.post("/api/cloud-renewal-status", { data, headers: { "Content-Type": "application/json" } })).status()).toBe(401);
+});
