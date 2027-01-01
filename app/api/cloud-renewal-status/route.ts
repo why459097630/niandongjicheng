@@ -37,7 +37,7 @@ export async function GET(request: Request) {
     const orderId = params.get("orderId");
     if (orderId !== null) {
       if (!isOrderId(orderId)) throw new RenewalRequestError(400, "Invalid order ID.");
-      const status = await readCloudRenewalOrderStatus(orderId, storeId, userId);
+      const status = await readCloudRenewalOrderStatus(orderId, storeId, userId, false);
       return Response.json({ ok: true, store, ...status, orderStatus: status.status,
         fulfilled: status.status === "processed" && status.checkoutState === "processed" }, { headers });
     }
@@ -53,8 +53,11 @@ export async function POST(request: Request) {
   try {
     const body = await request.json().catch(() => null);
     const storeId = typeof body?.storeId === "string" ? body.storeId.trim() : "";
-    if (body?.action !== "cancel" || !isOrderId(body?.orderId)) throw new RenewalRequestError(400, "Invalid cancellation request.");
+    if (!["cancel", "status"].includes(body?.action) || !isOrderId(body?.orderId)) throw new RenewalRequestError(400, "Invalid renewal request.");
     const { userId } = await authorize(storeId);
+    if (body.action === "status") {
+      return Response.json({ ok: true, ...await readCloudRenewalOrderStatus(body.orderId, storeId, userId) }, { headers });
+    }
     await cancelCloudRenewalCheckout(body.orderId, storeId, userId);
     return Response.json({ ok: true, status: "canceled", checkoutState: "closed_unpaid" }, { headers });
   } catch (error) { return failure(error); }
