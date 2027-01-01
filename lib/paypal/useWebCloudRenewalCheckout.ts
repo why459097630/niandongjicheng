@@ -23,6 +23,7 @@ export function useWebCloudRenewalCheckout(storeId: string, block: Block, refres
   const [feedback, setFeedback] = useState<{ storeId: string; text: string; error: boolean } | null>(null);
   const [canceling, setCanceling] = useState(false);
   const operation = useRef(false);
+  const notified = useRef("");
 
   useEffect(() => {
     if (!storeId || !orderId) return;
@@ -40,7 +41,9 @@ export function useWebCloudRenewalCheckout(storeId: string, block: Block, refres
         if (!response.ok || !data?.ok) throw new Error(data?.error || "Unable to verify payment. Please try again.");
         if (controller.signal.aborted || operation.current) return;
         setVerified({ orderId, status: data as Status });
-        if (data.checkoutState !== "checkout_created") onChanged();
+        const notice = orderId + ":" + data.checkoutState;
+        if (data.checkoutState === "checkout_created") notified.current = "";
+        else if (notified.current !== notice) { notified.current = notice; onChanged(); }
       } catch (error) {
         if (!controller.signal.aborted) {
           setVerified(null);
