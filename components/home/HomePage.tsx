@@ -124,7 +124,7 @@ export default function Home() {
             </div>
 
             <h1 className="mb-6 text-[38px] font-extrabold leading-[0.98] tracking-[-0.045em] sm:text-5xl md:mb-8 md:text-7xl md:leading-[0.96]">
-              Bookings, chat &amp; updates.
+              Online bookings, chat &amp; updates.
               <br />
               <span className="text-[28px] text-[#0f172a]/60 sm:text-4xl md:text-6xl">One branded hub for it all.</span>
             </h1>

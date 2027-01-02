@@ -27,3 +27,17 @@
 - 模拟访问首页、进入 Builder、返回及打开政策页面，检查现有导航。
 - 运行相关单元测试、构建和 Playwright。记录实际结果及环境限制，提交测试和验收说明至 main。
 - 部署后在 Search Console 验证域名、提交 sitemap 并检查 URL。搜索展示由搜索引擎决定。
+
+## 执行与验收记录
+
+- TypeScript 检查通过，生产构建通过。构建使用本地测试用 Supabase 配置。
+- 单元测试 30 项通过。SEO Playwright 桌面和移动端共 6 项通过。
+- 浏览器测试覆盖公开页 canonical 和分享元数据、流程页 noindex、站点地图、robots、Checkout 跳转、首页至 Builder 和隐私政策导航。
+- 本次未修改 Supabase 数据或数据库结构。测试未向真实支付或商户数据发起操作。
+
+## 上线验收
+
+1. 打开 https://www.thinkitdoneapp.com ，检查浏览器标题和首页展示，点击 Enter Builder。
+2. 打开 https://www.thinkitdoneapp.com/robots.txt 和 https://www.thinkitdoneapp.com/sitemap.xml ，确认地图仅包含首页、Builder 和四个公开政策页面。
+3. 查看首页源代码中的 canonical、description 和 JSON-LD。查看 History 或续费页源代码中的 noindex。
+4. 在 Google Search Console 验证域名后提交 sitemap.xml，使用网址检查确认 Google 看到的页面。实际收录和搜索展示由 Google 决定。
