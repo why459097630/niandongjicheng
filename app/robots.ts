@@ -1,19 +1,13 @@
 import type { MetadataRoute } from "next";
-
-const siteUrl = "https://thinkitdoneapp.com";
+import { SITE_URL } from "@/lib/seo/site";
 
 export default function robots(): MetadataRoute.Robots {
   return {
     rules: {
       userAgent: "*",
       allow: "/",
-      disallow: [
-        "/admin",
-        "/api",
-        "/generating",
-        "/result",
-      ],
+      disallow: "/api/",
     },
-    sitemap: `${siteUrl}/sitemap.xml`,
+    sitemap: `${SITE_URL}/sitemap.xml`,
   };
 }

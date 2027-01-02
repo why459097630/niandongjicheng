@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import LegalPageShell from "@/components/legal/LegalPageShell";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/terms" },
   title: "Terms of Service | Think it Done",
   description: "These terms describe the rules for using the Think it Done website, builder, and cloud-connected customer hubs.",
 };
