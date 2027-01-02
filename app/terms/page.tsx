@@ -1,11 +1,7 @@
-import type { Metadata } from "next";
+import { publicPageMetadata } from "@/lib/seo/site";
 import LegalPageShell from "@/components/legal/LegalPageShell";
 
-export const metadata: Metadata = {
-  alternates: { canonical: "/terms" },
-  title: "Terms of Service | Think it Done",
-  description: "These terms describe the rules for using the Think it Done website, builder, and cloud-connected customer hubs.",
-};
+export const metadata = publicPageMetadata("/terms", "Terms of Service | Think it Done", "These terms describe the rules for using the Think it Done website, builder, and cloud-connected customer hubs.");
 
 export default function TermsPage() {
   return (

@@ -1,11 +1,7 @@
-import type { Metadata } from "next";
+import { publicPageMetadata } from "@/lib/seo/site";
 import LegalPageShell from "@/components/legal/LegalPageShell";
 
-export const metadata: Metadata = {
-  alternates: { canonical: "/trust" },
-  title: "Trust & Security | Think it Done",
-  description: "Learn how Think it Done handles customer hub generation, cloud access, payments, support, and business data.",
-};
+export const metadata = publicPageMetadata("/trust", "Trust & Security | Think it Done", "Learn how Think it Done handles customer hub generation, cloud access, payments, support, and business data.");
 
 export default function TrustPage() {
   return (

@@ -1,11 +1,7 @@
-import type { Metadata } from "next";
+import { publicPageMetadata } from "@/lib/seo/site";
 import LegalPageShell from "@/components/legal/LegalPageShell";
 
-export const metadata: Metadata = {
-  alternates: { canonical: "/refund" },
-  title: "Refund Policy | Think it Done",
-  description: "This policy explains how we review payment issues and refund requests for cloud renewals.",
-};
+export const metadata = publicPageMetadata("/refund", "Refund Policy | Think it Done", "This policy explains how we review payment issues and refund requests for cloud renewals.");
 
 export default function RefundPage() {
   return (

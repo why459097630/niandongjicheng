@@ -1,11 +1,7 @@
-import type { Metadata } from "next";
+import { publicPageMetadata } from "@/lib/seo/site";
 import LegalPageShell from "@/components/legal/LegalPageShell";
 
-export const metadata: Metadata = {
-  alternates: { canonical: "/privacy" },
-  title: "Privacy Policy | Think it Done",
-  description: "This policy explains how Think it Done handles information through the website, builder, cloud service, payments, and support.",
-};
+export const metadata = publicPageMetadata("/privacy", "Privacy Policy | Think it Done", "This policy explains how Think it Done handles information through the website, builder, cloud service, payments, and support.");
 
 export default function PrivacyPage() {
   return (
