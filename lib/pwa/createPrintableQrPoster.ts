@@ -3,6 +3,11 @@ import sharp from "sharp";
 import { Resvg } from "@resvg/resvg-js";
 
 const posterFontFamily = "Inter 24pt";
+const cjkTitleFontFamily = "Noto Sans SC";
+const cjkTitleFontFile = path.join(
+  process.cwd(),
+  "node_modules/@expo-google-fonts/noto-sans-sc/700Bold/NotoSansSC_700Bold.ttf",
+);
 
 const interFontFiles = [
   path.join(process.cwd(), "assets/fonts/Inter-Regular.ttf"),
@@ -29,51 +34,42 @@ function normalizeBusinessName(value: string) {
   return trimmed.slice(0, 80);
 }
 
-function splitTitle(value: string) {
-  const normalized = normalizeBusinessName(value);
-
-  if (normalized.length <= 26) {
-    return [normalized];
-  }
-
-  const words = normalized.split(/\s+/).filter(Boolean);
-  const lines: string[] = [];
-  let currentLine = "";
-
-  for (const word of words) {
-    const nextLine = currentLine ? `${currentLine} ${word}` : word;
-
-    if (nextLine.length <= 26) {
-      currentLine = nextLine;
-      continue;
-    }
-
-    if (currentLine) {
-      lines.push(currentLine);
-    }
-
-    currentLine = word;
-  }
-
-  if (currentLine) {
-    lines.push(currentLine);
-  }
-
-  if (lines.length === 0) {
-    return [normalized.slice(0, 26), normalized.slice(26, 52)];
-  }
-
-  return lines.slice(0, 2);
+function titleWidthUnits(value: string) {
+  return Array.from(value).reduce((width, char) => {
+    if (!char.trim()) return width + 0.35;
+    if ((char.codePointAt(0) ?? 0) > 0x024f) return width + 1.05;
+    return width + (/[A-Z0-9]/.test(char) ? 0.75 : 0.65);
+  }, 0);
 }
 
-function renderSvgToPng(svg: string, width: number) {
+function splitTitle(value: string) {
+  const normalized = normalizeBusinessName(value);
+  if (titleWidthUnits(normalized) <= 15) return [normalized];
+
+  const chars = Array.from(normalized);
+  const half = titleWidthUnits(normalized) / 2;
+  let split = 1;
+  let bestDistance = Infinity;
+  for (let index = 1; index < chars.length; index++) {
+    const distance = Math.abs(titleWidthUnits(chars.slice(0, index).join("")) - half);
+    // Prefer a word boundary when it is close to the middle.
+    const score = distance + (!chars[index - 1].trim() ? 0 : 1);
+    if (score < bestDistance) {
+      bestDistance = score;
+      split = index;
+    }
+  }
+  return [chars.slice(0, split).join("").trim(), chars.slice(split).join("").trim()].filter(Boolean);
+}
+
+function renderSvgToPng(svg: string, width: number, useCjkTitleFont: boolean) {
   return new Resvg(svg, {
     fitTo: {
       mode: "width",
       value: width,
     },
     font: {
-      fontFiles: interFontFiles,
+      fontFiles: useCjkTitleFont ? [...interFontFiles, cjkTitleFontFile] : interFontFiles,
       defaultFontFamily: posterFontFamily,
       loadSystemFonts: false,
     },
@@ -100,7 +96,15 @@ export async function createPrintableQrPoster(options: {
   const qrY = qrContainerY + Math.round((qrContainerSize - qrSize) / 2);
 
   const titleLines = splitTitle(options.businessName);
-  const titleLineHeight = 64;
+  const useCjkTitleFont = Array.from(options.businessName).some(char => {
+    const code = char.codePointAt(0) ?? 0;
+    return (code >= 0x3000 && code <= 0x9fff) ||
+      (code >= 0xf900 && code <= 0xfaff) || (code >= 0x20000 && code <= 0x323af);
+  });
+  const titleFontFamily = useCjkTitleFont ? cjkTitleFontFamily : posterFontFamily;
+  const widestTitle = Math.max(...titleLines.map(titleWidthUnits));
+  const titleFontSize = Math.min(56, Math.floor(860 / Math.max(widestTitle, 1)));
+  const titleLineHeight = Math.round(titleFontSize * 1.15);
   const titleStartY = titleLines.length === 1 ? 300 : 268;
   const scanTextY = titleLines.length === 1 ? 420 : 444;
 
@@ -111,7 +115,7 @@ export async function createPrintableQrPoster(options: {
 
   const titleSvg = titleLines
     .map((line, index) => {
-      return `<text x="${cardCenterX}" y="${titleStartY + index * titleLineHeight}" text-anchor="middle" font-family="${posterFontFamily}" font-size="56" font-weight="800" letter-spacing="-1.7" fill="#0f172a">${escapeXml(line)}</text>`;
+      return `<text x="${cardCenterX}" y="${titleStartY + index * titleLineHeight}" text-anchor="middle" font-family="${titleFontFamily}" font-size="${titleFontSize}" font-weight="700" letter-spacing="-1.7" fill="#0f172a">${escapeXml(line)}</text>`;
     })
     .join("");
 
@@ -148,7 +152,7 @@ export async function createPrintableQrPoster(options: {
   <text x="${cardCenterX}" y="1492" text-anchor="middle" font-family="${posterFontFamily}" font-size="22" font-weight="700" letter-spacing="0.8" fill="#a8b1c1">Powered by Think It Done</text>
 </svg>`;
 
-  const posterBackgroundBuffer = renderSvgToPng(svg, width);
+  const posterBackgroundBuffer = renderSvgToPng(svg, width, useCjkTitleFont);
 
   const posterBuffer = await sharp(posterBackgroundBuffer)
     .composite([

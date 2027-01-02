@@ -18,6 +18,15 @@ test("生成结果下载包含正确文件且其他账户不能读取", async ({
   const zip = await JSZip.loadAsync(await packageResponse.body());
   expect(zip.file("START-HERE.txt")).toBeTruthy();
   expect(await zip.file("START-HERE.txt")!.async("string")).toContain("https://pwa.example.test/pwa/store_000001");
+  const startGuide = await zip.file("START-HERE.txt")!.async("string");
+  const readme = await zip.file("README.txt")!.async("string");
+  const cloudGuide = await zip.file("CLOUD-SERVICE.txt")!.async("string");
+  for (const guide of [startGuide, readme]) {
+    expect(guide).toContain("admin entry button on the left side of the search box");
+    expect(guide).not.toContain("admin entry button on the right side of the search box");
+  }
+  expect(readme).toContain("support@thinkitdoneapp.com");
+  expect(cloudGuide).toContain("support@thinkitdoneapp.com");
   expect(Object.keys(zip.files).some(x => /qr.*\.png$/i.test(x))).toBeTruthy();
   await context.clearCookies();
   await signIn(context, "bob");
